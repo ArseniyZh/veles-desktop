@@ -1,0 +1,12 @@
+schema_version: 1
+api:
+  host: 127.0.0.1
+  port: 8765
+  # Замените null на собственный случайный токен; пример намеренно не запускается.
+  auth_token: null
+  shutdown_timeout_seconds: 10
+logging:
+  level: INFO
+# STT выключен. Для включения замените null на блок из docs/stt.md.
+stt: null
+stt_streaming: null

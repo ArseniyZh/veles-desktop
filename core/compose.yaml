@@ -1,0 +1,60 @@
+x-common: &common
+  user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+  working_dir: /workspace
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777,exec
+  environment:
+    HOME: /tmp
+  volumes:
+    - &workspace
+      type: bind
+      source: .
+      target: /workspace
+      read_only: true
+      bind:
+        create_host_path: false
+
+services:
+  core:
+    <<: *common
+    image: veles-core:local
+    container_name: veles_core_api
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile
+      target: runtime
+    network_mode: host
+    stop_grace_period: 130s
+    command:
+      - sh
+      - -c
+      - >-
+        veles-core env --config /workspace/infra/env/config.yaml --output /tmp/veles-core.env
+        && exec veles-core serve --env-file /tmp/veles-core.env
+    healthcheck:
+      test: ["CMD", "veles-core", "health-check", "--config", "/workspace/infra/env/config.yaml"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+  tools:
+    <<: *common
+    image: veles-core:tools
+    container_name: veles_core_tools
+    profiles: [tools]
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile
+      target: development
+    environment:
+      HOME: /tmp
+      CARGO_TARGET_DIR: /workspace/target
+    volumes:
+      - *workspace
+      - cargo_target:/workspace/target
+    command: [cargo, test, --locked]
+
+volumes:
+  cargo_target:
+    name: veles_core_cargo_target

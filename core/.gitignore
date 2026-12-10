@@ -1,0 +1,31 @@
+# Сборка Rust и локальные инструменты
+/target/
+/build/
+/dist/
+.serena/
+.DS_Store
+*.log
+
+# Локальная конфигурация и пользовательские данные
+.env
+.env.*
+/infra/env/*.yaml
+/infra/env/*.yml
+!/infra/env/config.yaml.example
+/infra/secrets/
+/models/
+/logs/
+/runtime/
+/tmp/
+
+# Локальная синхронизация с homeserver
+/mutagen.yml
+/mutagen.yml.lock
+
+# Сохранённое окружение предыдущей реализации
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/

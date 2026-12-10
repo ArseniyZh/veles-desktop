@@ -1,0 +1,63 @@
+use clap::Parser;
+use std::process::ExitCode;
+use veles_core::{
+    cli::main::{Cli, Command, configure_logging},
+    core::configuration::LogLevel,
+    error::ErrorCode,
+    speech::adapters::gigaam::worker,
+};
+fn main() -> ExitCode {
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsString::from("--version")])
+    {
+        use std::io::Write;
+        return if writeln!(std::io::stdout().lock(), "{}", env!("CARGO_PKG_VERSION")).is_ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
+    let cli = Cli::parse();
+    if let Command::GigaamWorker {
+        model_path,
+        threads,
+    } = cli.command
+    {
+        configure_logging(LogLevel::INFO);
+        if let Err(error) = worker::run(&model_path, threads) {
+            tracing::error!(error=?error,"Ошибка GigaAM worker");
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            configure_logging(LogLevel::ERROR);
+            tracing::error!("Не удалось запустить runtime: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let result = runtime.block_on(veles_core::cli::main::run(cli.command));
+    runtime.shutdown_timeout(std::time::Duration::from_secs(2));
+    match result {
+        Ok(code) => ExitCode::from(code as u8),
+        Err(error) => {
+            configure_logging(LogLevel::ERROR);
+            if error.code == ErrorCode::Configuration {
+                tracing::error!("{error}");
+            } else {
+                tracing::error!(error=?error, "Ошибка Core");
+            }
+            ExitCode::from(if error.code == ErrorCode::Cancelled {
+                130
+            } else {
+                1
+            })
+        }
+    }
+}

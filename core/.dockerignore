@@ -1,0 +1,17 @@
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!Makefile
+!README.md
+!LICENSE
+!src/
+!src/**
+!tests/
+!tests/**
+!scripts/
+!scripts/*.sh
+!packaging/
+!packaging/**
+**/*.py
+**/__pycache__/

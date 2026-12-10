@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:veles_desktop/data/models/audio_recording.dart';
-import 'package:veles_desktop/ui/core/components/veles_icon_button.dart';
 import 'package:veles_desktop/ui/core/theme/veles_metrics.dart';
 import 'package:veles_desktop/ui/features/recordings/components/audio_time.dart';
 import 'package:veles_desktop/ui/features/recordings/components/playback_toolbar.dart';
@@ -86,54 +85,31 @@ class RecordingCard extends StatelessWidget {
                 if (selected) ...[
                   SizedBox(height: metrics.itemGap),
                   if (available)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        VelesIconButton(
-                          icon: playback.playing
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          label: playback.playing ? 'Пауза' : 'Воспроизвести',
-                          isLoading: playback.preparing,
-                          onPressed: playback.blocked ? null : playback.toggle,
-                        ),
-                        SizedBox(width: metrics.itemGap),
-                        Expanded(
-                          child: ListenableBuilder(
-                            listenable: waveform,
-                            builder: (BuildContext context, Widget? child) =>
-                                Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    WaveformSeekBar(
-                                      controller: playback,
-                                      waveform:
-                                          waveform.recordingId == recording.id
-                                          ? waveform.data
-                                          : null,
-                                    ),
-                                    SizedBox(height: metrics.itemGap / 2),
-                                    PlaybackToolbar(controller: playback),
-                                    if (waveform.loading)
-                                      Text(
-                                        'Подготавливаем форму звука…',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall,
-                                      ),
-                                    if (waveform.error case final String error)
-                                      Text(
-                                        error,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall,
-                                      ),
-                                  ],
-                                ),
+                    ListenableBuilder(
+                      listenable: waveform,
+                      builder: (BuildContext context, Widget? child) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          WaveformSeekBar(
+                            controller: playback,
+                            waveform: waveform.recordingId == recording.id
+                                ? waveform.data
+                                : null,
                           ),
-                        ),
-                      ],
+                          SizedBox(height: metrics.itemGap / 2),
+                          PlaybackToolbar(controller: playback),
+                          if (waveform.loading)
+                            Text(
+                              'Подготавливаем форму звука…',
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          if (waveform.error case final String error)
+                            Text(
+                              error,
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                        ],
+                      ),
                     ),
                   if (playback.blocked && available)
                     const Text('Прослушивание приостановлено на время записи.'),

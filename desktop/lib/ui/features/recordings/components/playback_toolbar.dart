@@ -37,6 +37,15 @@ class PlaybackToolbar extends StatelessWidget {
             ),
             SizedBox(width: metrics.itemGap),
             VelesIconButton(
+              icon: controller.playing
+                  ? Icons.pause_rounded
+                  : Icons.play_arrow_rounded,
+              label: controller.playing ? 'Пауза' : 'Воспроизвести',
+              isLoading: controller.preparing,
+              onPressed: controller.blocked ? null : controller.toggle,
+            ),
+            SizedBox(width: metrics.itemGap),
+            VelesIconButton(
               icon: Icons.forward_10_rounded,
               label: 'Вперёд на 10 секунд',
               onPressed: enabled

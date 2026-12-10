@@ -17,6 +17,7 @@
 | Разобраться в Desktop | [Запуск Desktop](../desktop/README.md), [архитектура](../desktop/docs/architecture.md) |
 | Добавить UI-компонент | [Тема и UI](../desktop/docs/ui-foundation.md), [ресурсы](../desktop/assets/README.md) |
 | Изменить запись или воспроизведение | [Захват аудио](../desktop/docs/audio-recording.md), [плеер](../desktop/docs/recording-player.md) |
+| Изменить меню строки состояния и его иконки | [Меню Veles](../desktop/docs/menu-bar.md) |
 | Изменить хранение, схему SQLite или резервные копии | [Локальные данные](../desktop/docs/local-data.md) |
 | Настроить локальную подпись и диагностировать TCC | [Подпись Desktop](../desktop/docs/local-signing.md) |
 

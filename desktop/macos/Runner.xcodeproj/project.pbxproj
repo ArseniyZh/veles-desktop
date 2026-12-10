@@ -31,11 +31,15 @@
 		AB0000000000000000000001 /* AudioTrackWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000001 /* AudioTrackWriter.swift */; };
 		AB0000000000000000000002 /* RecordingMixer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000002 /* RecordingMixer.swift */; };
 		AB0000000000000000000003 /* SystemAudioRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000003 /* SystemAudioRecorder.swift */; };
-		AB0000000000000000000004 /* RecorderPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000004 /* RecorderPopover.swift */; };
+		AB0000000000000000000004 /* RecordingMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000004 /* RecordingMenu.swift */; };
 		AB0000000000000000000005 /* RecorderBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000005 /* RecorderBridge.swift */; };
 		AB0000000000000000000006 /* RecordingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000006; };
 		AB0000000000000000000007 /* AudioPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000007; };
 		AB0000000000000000000008 /* WaveformExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000008; };
+		AB0000000000000000000009 /* RecordingMenuState.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000009 /* RecordingMenuState.swift */; };
+		AB000000000000000000000A /* RecordingStatusIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000A /* RecordingStatusIcon.swift */; };
+		AB000000000000000000000B /* RecordingAudioLevel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000B /* RecordingAudioLevel.swift */; };
+		AB000000000000000000000C /* RecordingMenuHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000C /* RecordingMenuHeader.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -83,11 +87,15 @@
 		AA0000000000000000000001 /* AudioTrackWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/AudioTrackWriter.swift; sourceTree = "<group>"; };
 		AA0000000000000000000002 /* RecordingMixer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/RecordingMixer.swift; sourceTree = "<group>"; };
 		AA0000000000000000000003 /* SystemAudioRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/SystemAudioRecorder.swift; sourceTree = "<group>"; };
-		AA0000000000000000000004 /* RecorderPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/RecorderPopover.swift; sourceTree = "<group>"; };
+		AA0000000000000000000004 /* RecordingMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/RecordingMenu.swift; sourceTree = "<group>"; };
 		AA0000000000000000000005 /* RecorderBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/RecorderBridge.swift; sourceTree = "<group>"; };
 		AA0000000000000000000006 /* RecordingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/RecordingSession.swift; sourceTree = "<group>"; };
 		AA0000000000000000000007 /* AudioPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/AudioPlayback.swift; sourceTree = "<group>"; };
 		AA0000000000000000000008 /* WaveformExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/WaveformExtractor.swift; sourceTree = "<group>"; };
+		AA0000000000000000000009 /* RecordingMenuState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/RecordingMenuState.swift; sourceTree = "<group>"; };
+		AA000000000000000000000A /* RecordingStatusIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/RecordingStatusIcon.swift; sourceTree = "<group>"; };
+		AA000000000000000000000B /* RecordingAudioLevel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/RecordingAudioLevel.swift; sourceTree = "<group>"; };
+		AA000000000000000000000C /* RecordingMenuHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/RecordingMenuHeader.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -158,13 +166,17 @@
 			isa = PBXGroup;
 			children = (
 				AA0000000000000000000008 /* WaveformExtractor.swift */,
+				AA000000000000000000000C /* RecordingMenuHeader.swift */,
+				AA000000000000000000000B /* RecordingAudioLevel.swift */,
+				AA000000000000000000000A /* RecordingStatusIcon.swift */,
+				AA0000000000000000000009 /* RecordingMenuState.swift */,
 				AA0000000000000000000007 /* AudioPlayback.swift */,
 				AA0000000000000000000006 /* RecordingSession.swift */,
 				AA0000000000000000000000 /* RecordingManifest.swift */,
 				AA0000000000000000000001 /* AudioTrackWriter.swift */,
 				AA0000000000000000000002 /* RecordingMixer.swift */,
 				AA0000000000000000000003 /* SystemAudioRecorder.swift */,
-				AA0000000000000000000004 /* RecorderPopover.swift */,
+				AA0000000000000000000004 /* RecordingMenu.swift */,
 				AA0000000000000000000005 /* RecorderBridge.swift */,
 
 				33CC10F02044A3C60003C045 /* AppDelegate.swift */,
@@ -318,13 +330,17 @@
 			buildActionMask = 2147483647;
 			files = (
 				AB0000000000000000000008 /* WaveformExtractor.swift in Sources */,
+				AB000000000000000000000C /* RecordingMenuHeader.swift in Sources */,
+				AB000000000000000000000B /* RecordingAudioLevel.swift in Sources */,
+				AB000000000000000000000A /* RecordingStatusIcon.swift in Sources */,
+				AB0000000000000000000009 /* RecordingMenuState.swift in Sources */,
 				AB0000000000000000000007 /* AudioPlayback.swift in Sources */,
 				AB0000000000000000000006 /* RecordingSession.swift in Sources */,
 				AB0000000000000000000000 /* RecordingManifest.swift in Sources */,
 				AB0000000000000000000001 /* AudioTrackWriter.swift in Sources */,
 				AB0000000000000000000002 /* RecordingMixer.swift in Sources */,
 				AB0000000000000000000003 /* SystemAudioRecorder.swift in Sources */,
-				AB0000000000000000000004 /* RecorderPopover.swift in Sources */,
+				AB0000000000000000000004 /* RecordingMenu.swift in Sources */,
 				AB0000000000000000000005 /* RecorderBridge.swift in Sources */,
 
 				33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */,

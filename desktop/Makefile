@@ -30,6 +30,7 @@ test:
 native-test:
 	bash scripts/test-native-audio.sh
 	bash scripts/test-native-player.sh
+	bash scripts/test-native-menu.sh
 
 dev:
 	bash scripts/dev.sh

@@ -7,9 +7,9 @@ final class RecorderBridge: NSObject {
   private let channel: FlutterMethodChannel
   private weak var window: NSWindow?
   private let session = RecordingSession()
-  private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-  private let popover = NSPopover()
-  private let panel = RecorderPopover()
+  private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+  private let recordingMenu = RecordingMenu()
+  private let statusIcon = RecordingStatusIcon()
   private var timer: Timer?
   private var configurationObserver: NSObjectProtocol?
   private var sleepObserver: NSObjectProtocol?
@@ -37,24 +37,25 @@ final class RecorderBridge: NSObject {
       }
     }
     session.onChange = { [weak self] in self?.refresh() }
-    panel.onToggle = { [weak self] in
+    recordingMenu.onOpen = { [weak self] in self?.refresh() }
+    recordingMenu.onToggle = { [weak self] in
       guard let self else { return }
       Task { do { try await self.toggleRecording() } catch { self.session.report(error) } }
     }
-    panel.onLibrary = { [weak self] in self?.showLibrary() }
-    panel.onQuit = { NSApp.terminate(nil) }
-    popover.contentViewController = panel
-    popover.behavior = .transient
-    statusItem.button?.image = NSImage(
-      systemSymbolName: "waveform", accessibilityDescription: "Veles — запись звука")
-    statusItem.button?.target = self
-    statusItem.button?.action = #selector(togglePopover)
-    timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+    recordingMenu.onLibrary = { [weak self] in self?.showLibrary() }
+    recordingMenu.onQuit = { [weak self] in self?.requestQuit() }
+    statusItem.menu = recordingMenu.menu
+    let refreshTimer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated {
         self?.session.checkHealth()
         self?.refresh()
       }
     }
+    timer = refreshTimer
+    RunLoop.main.add(refreshTimer, forMode: .common)
+    // Открытое NSMenu отслеживает события отдельно от обычного цикла приложения.
+    RunLoop.main.add(refreshTimer, forMode: .eventTracking)
+    refresh()
     sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
     ) { [weak self] _ in
@@ -69,6 +70,17 @@ final class RecorderBridge: NSObject {
         self?.session.interrupt("Изменилось аудиоустройство. Доступная часть записи сохранена.")
       }
     }
+  }
+
+  deinit {
+    timer?.invalidate()
+    if let configurationObserver {
+      NotificationCenter.default.removeObserver(configurationObserver)
+    }
+    if let sleepObserver {
+      NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
+    }
+    NSStatusBar.system.removeStatusItem(statusItem)
   }
 
   private func handle(_ call: FlutterMethodCall) async throws -> Any? {
@@ -166,32 +178,26 @@ final class RecorderBridge: NSObject {
   }
 
   private func refresh() {
-    let seconds = session.elapsedMs / 1000
-    statusItem.button?.title =
-      session.phase == .recording ? String(format: " %02d:%02d", seconds / 60, seconds % 60) : ""
-    statusItem.button?.contentTintColor = session.phase == .recording ? .systemRed : nil
-    panel.update(
-      ready: session.isReady, phase: session.phase, elapsed: seconds, levels: session.levels,
-      message: session.message)
-  }
-
-  @objc private func togglePopover() {
-    guard let button = statusItem.button else { return }
-    if popover.isShown {
-      popover.performClose(nil)
-    } else {
-      popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    let levels = session.levels
+    let state = RecordingMenuState(
+      ready: session.isReady, phase: session.phase, elapsedSeconds: session.elapsedMs / 1000,
+      systemLevel: levels.0, microphoneLevel: levels.1, message: session.message,
+      hasPendingRecording: session.completed != nil)
+    recordingMenu.update(state)
+    if let button = statusItem.button {
+      statusIcon.update(button: button, state: state)
     }
   }
 
   func showLibrary() {
-    popover.performClose(nil)
+    recordingMenu.menu.cancelTracking()
     window?.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
   }
 
   func requestQuit() {
     guard !quitting else { return }
+    recordingMenu.menu.cancelTracking()
     if !session.isReady {
       allowsTermination = true
       NSApp.terminate(nil)

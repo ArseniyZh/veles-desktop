@@ -15,7 +15,14 @@ struct RecordingMenuState {
   }
 
   var actionTitle: String {
-    phase == .recording ? "Остановить и сохранить" : "Начать запись"
+    guard ready else { return "Подготовка…" }
+    if hasPendingRecording { return "Сохранение…" }
+    switch phase {
+    case .idle, .failed: return "Начать запись"
+    case .preparing: return "Подготовка…"
+    case .recording: return "Остановить запись"
+    case .finalizing: return "Сохранение…"
+    }
   }
 
   var status: String {

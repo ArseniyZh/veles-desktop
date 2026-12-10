@@ -30,7 +30,17 @@ struct RecordingMenuTests {
   private static func states() throws {
     var state = RecordingMenuState()
     try require(!state.canToggle, "Меню разрешает запись до инициализации хранилища.")
+    try require(state.actionTitle == "Подготовка…", "Начальная подготовка не отражена в действии.")
     state.ready = true
+    let titles: [(CapturePhase, String)] = [
+      (.idle, "Начать запись"), (.failed, "Начать запись"),
+      (.preparing, "Подготовка…"), (.recording, "Остановить запись"),
+      (.finalizing, "Сохранение…"),
+    ]
+    for (phase, title) in titles {
+      state.phase = phase
+      try require(state.actionTitle == title, "Название действия не соответствует фазе \(phase).")
+    }
     for phase in [CapturePhase.idle, .failed, .recording] {
       state.phase = phase
       try require(state.canToggle, "Рабочее состояние блокирует основное действие.")
@@ -42,6 +52,7 @@ struct RecordingMenuTests {
     state.phase = .idle
     state.hasPendingRecording = true
     try require(!state.canToggle, "Меню разрешает новую запись до публикации предыдущей.")
+    try require(state.actionTitle == "Сохранение…", "Ожидание публикации предлагает новую запись.")
     state.elapsedSeconds = 3661
     try require(state.elapsed == "61:01", "Таймер обрывается после часа записи.")
     state.elapsedSeconds = -1
@@ -70,18 +81,29 @@ struct RecordingMenuTests {
       panel.menu.items.contains { $0.view === panel.header && !$0.isEnabled },
       "Информационная шапка меню доступна как команда.")
     panel.update(RecordingMenuState(ready: true))
+    let entries: [String?] = panel.menu.items.filter { $0.view == nil }.map {
+      $0.isSeparatorItem ? nil : $0.title
+    }
+    try require(
+      entries == [nil, "Начать запись", nil, "Открыть приложение", "Завершить работу"],
+      "Действие записи не отделено от общих команд приложения.")
     try activate("Начать запись", in: panel.menu)
-    try activate("Все записи", in: panel.menu)
-    try activate("Завершить Veles", in: panel.menu)
+    try activate("Открыть приложение", in: panel.menu)
+    try activate("Завершить работу", in: panel.menu)
     try require(
       toggles == 1 && libraries == 1 && quits == 1, "Команды меню потеряны или дублируются.")
     panel.update(RecordingMenuState(ready: true, phase: .preparing))
-    try activate("Начать запись", in: panel.menu)
+    try activate("Подготовка…", in: panel.menu)
     try require(toggles == 1, "Неактивный пункт запускает запись повторно.")
     panel.update(RecordingMenuState(ready: true, phase: .recording))
     try require(
-      panel.menu.item(withTitle: "Остановить и сохранить")?.isEnabled == true,
+      panel.menu.item(withTitle: "Остановить запись")?.isEnabled == true,
       "Во время записи пункт меню предлагает новый запуск.")
+    try activate("Остановить запись", in: panel.menu)
+    try require(toggles == 2, "Команда остановки не передана сессии.")
+    panel.update(RecordingMenuState(ready: true, phase: .finalizing))
+    try activate("Сохранение…", in: panel.menu)
+    try require(toggles == 2, "Сохранение допускает повторную команду записи.")
     try require(!panel.menu.autoenablesItems, "AppKit может переопределить блокировку команды.")
   }
 
@@ -109,6 +131,35 @@ struct RecordingMenuTests {
     try require(header.frame.height > idleHeight, "Длинная ошибка обрезается вместо переноса.")
     header.update(RecordingMenuState(ready: true))
     try require(header.frame.height == idleHeight, "После ошибки остаётся пустая область.")
+    let fields = textFields(in: header)
+    try require(
+      !fields.contains { $0.stringValue == "Звук" || $0.stringValue == "Veles" },
+      "В шапке меню остался лишний заголовок.")
+    guard let timer = fields.first(where: { $0.stringValue == "00:00" }),
+      let source = fields.first(where: { $0.stringValue == "Микрофон" })
+    else {
+      throw MenuTestFailure(errorDescription: "Таймер или подпись источника отсутствует в шапке.")
+    }
+    try require(
+      timer.alignment == .left
+        && abs(
+          timer.convert(timer.bounds, to: header).minX
+            - source.convert(source.bounds, to: header).minX) < 0.5,
+      "Таймер не выровнен по левому краю с подписями источников.")
+    for theme in [NSAppearance.Name.darkAqua, .aqua] {
+      header.appearance = NSAppearance(named: theme)
+      for phase in [CapturePhase.idle, .preparing, .recording, .finalizing, .failed] {
+        header.update(RecordingMenuState(ready: true, phase: phase))
+        let expected = phase == .recording ? NSColor.labelColor : source.textColor
+        try require(timer.textColor == expected, "Цвет таймера не соответствует фазе \(phase).")
+      }
+    }
+  }
+
+  @MainActor
+  private static func textFields(in view: NSView) -> [NSTextField] {
+    if let field = view as? NSTextField { return [field] }
+    return view.subviews.flatMap { textFields(in: $0) }
   }
 
   @MainActor

@@ -12,11 +12,9 @@ final class RecordingMenuHeader: NSView {
 
   init() {
     super.init(frame: .zero)
-    let title = NSTextField(labelWithString: "Veles")
-    title.font = .systemFont(ofSize: 13, weight: .semibold)
     timer.font = .monospacedDigitSystemFont(ofSize: 16, weight: .medium)
-    timer.setContentHuggingPriority(.required, for: .horizontal)
-    let heading = NSStackView(views: [title, NSView(), timer])
+    timer.textColor = .secondaryLabelColor
+    timer.alignment = .left
     status.font = .systemFont(ofSize: 11)
     status.textColor = .secondaryLabelColor
     message.font = .systemFont(ofSize: 11)
@@ -27,7 +25,7 @@ final class RecordingMenuHeader: NSView {
     stack.spacing = 8
     stack.translatesAutoresizingMaskIntoConstraints = false
     for view in [
-      heading, status, sourceRow("Звук Mac", level: system),
+      timer, status, sourceRow("Звук Mac", level: system),
       sourceRow("Микрофон", level: microphone), message,
     ] {
       stack.addArrangedSubview(view)
@@ -64,6 +62,7 @@ final class RecordingMenuHeader: NSView {
     status.isHidden = state.ready && state.phase == .idle && !state.hasPendingRecording
     status.textColor = state.phase == .failed ? .systemRed : .secondaryLabelColor
     timer.stringValue = state.elapsed
+    timer.textColor = state.phase == .recording ? .labelColor : .secondaryLabelColor
     system.amplitude = state.systemLevel
     microphone.amplitude = state.microphoneLevel
     system.setAccessibilityValue(RecordingAudioLevel.normalized(state.systemLevel))

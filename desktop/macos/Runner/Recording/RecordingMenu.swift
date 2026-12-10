@@ -23,11 +23,12 @@ final class RecordingMenu: NSObject, NSMenuDelegate {
     toggle.action = #selector(toggleRecording)
     toggle.isEnabled = false
     menu.addItem(toggle)
-    let library = NSMenuItem(title: "Все записи", action: #selector(openLibrary), keyEquivalent: "")
+    menu.addItem(.separator())
+    let library = NSMenuItem(
+      title: "Открыть приложение", action: #selector(openLibrary), keyEquivalent: "")
     library.target = self
     menu.addItem(library)
-    menu.addItem(.separator())
-    let quit = NSMenuItem(title: "Завершить Veles", action: #selector(quitApp), keyEquivalent: "")
+    let quit = NSMenuItem(title: "Завершить работу", action: #selector(quitApp), keyEquivalent: "")
     quit.target = self
     menu.addItem(quit)
   }

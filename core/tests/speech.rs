@@ -168,6 +168,45 @@ async fn recording_is_bounded_and_timestamps_are_global() {
     assert_eq!(recovered, samples);
 }
 #[tokio::test]
+async fn recording_uses_pauses_and_keeps_absolute_time_after_silence() {
+    for (samples, expected) in [
+        (
+            [voice(8.), vec![0; 16000], voice(3.5)].concat(),
+            vec![(0., 8.5), (8.5, 12.)],
+        ),
+        ([vec![0; 320000], voice(2.)].concat(), vec![(10., 12.)]),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recording.wav");
+        write_wav(&path, &samples);
+        let mut settings = recording_settings();
+        settings.recording.chunk_seconds = 10.;
+        let transcriber = ChunkedRecordingTranscriber {
+            recognizer: Recognizer::new(),
+            settings,
+        };
+        let result = transcriber
+            .transcribe_recording(
+                RecordingRequest {
+                    audio_path: path,
+                    language: Some(SpeechLanguage::Ru),
+                },
+                &ExecutionContext::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            result
+                .segments
+                .iter()
+                .map(|s| (s.start_seconds, s.end_seconds))
+                .collect::<Vec<_>>(),
+            expected,
+        );
+        assert!(result.segments.iter().all(|s| s.timing == Timing::Chunk));
+    }
+}
+#[tokio::test]
 async fn silence_never_reaches_model() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("silence.wav");

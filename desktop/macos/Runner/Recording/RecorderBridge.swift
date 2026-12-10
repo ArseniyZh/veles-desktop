@@ -105,7 +105,8 @@ final class RecorderBridge: NSObject {
       try await transcription.prepare(audio: URL(fileURLWithPath: path))
       return nil
     case "transcribeRecording":
-      return try await transcription.transcribe()
+      let result = try await transcription.transcribe()
+      return result.segments.map(\.channelValue)
     case "cleanupTranscription":
       try await transcription.cleanup()
       return nil

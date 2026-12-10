@@ -4,7 +4,7 @@ import AppKit
 final class TranscriptionService {
   private var root: URL?
   private var directory: URL?
-  private var job: Task<String, Error>?
+  private var job: Task<CoreTranscriber.Transcript?, Error>?
   private var cleanupJob: Task<Void, Error>?
   private var generation = 0
 
@@ -28,17 +28,17 @@ final class TranscriptionService {
     try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
     directory = work
     let current = generation
-    let task = Task.detached(priority: .utility) {
+    let task = Task<CoreTranscriber.Transcript?, Error>.detached(priority: .utility) {
       try TranscriptionAudio.prepare(
         source: audio, destination: work.appendingPathComponent("input.wav"))
-      return ""
+      return nil
     }
     job = task
     defer { if current == generation { job = nil } }
     _ = try await task.value
   }
 
-  func transcribe() async throws -> String {
+  func transcribe() async throws -> CoreTranscriber.Transcript {
     guard job == nil, cleanupJob == nil, let work = directory,
       let models = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
     else { throw RecordingError.invalidSession }
@@ -49,14 +49,15 @@ final class TranscriptionService {
     }
     let cache = models.appendingPathComponent("Veles/models", isDirectory: true)
     let current = generation
-    let task = Task.detached(priority: .utility) {
+    let task = Task<CoreTranscriber.Transcript?, Error>.detached(priority: .utility) {
       try await CoreTranscriber.transcribe(
         audio: work.appendingPathComponent("input.wav"), directory: work, executable: executable,
         models: cache)
     }
     job = task
     defer { if current == generation { job = nil } }
-    return try await task.value
+    guard let result = try await task.value else { throw RecordingError.invalidSession }
+    return result
   }
 
   func cleanup() async throws {

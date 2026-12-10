@@ -23,12 +23,45 @@ enum CoreTranscriber {
     struct Speech: Encodable {
       let provider = "gigaam"
       let startupTimeoutSeconds = 300
+      let recording = Recording()
+      struct Recording: Encodable { let chunkSeconds = 10 }
     }
   }
-  private struct Transcript: Decodable { let text: String }
+  enum Timing: String, Decodable, Sendable { case model, chunk }
+  struct Segment: Decodable, Sendable {
+    let startSeconds: Double
+    let endSeconds: Double
+    let text: String
+    let timing: Timing
+    // Словарь существует только на границе FlutterMethodChannel.
+    var channelValue: [String: Any] {
+      [
+        "start_seconds": startSeconds, "end_seconds": endSeconds,
+        "text": text, "timing": timing.rawValue,
+      ]
+    }
+  }
+  struct Transcript: Decodable, Sendable {
+    let text: String
+    let segments: [Segment]
+
+    func validate() throws {
+      var previousStart = 0.0
+      for segment in segments {
+        guard segment.startSeconds.isFinite, segment.endSeconds.isFinite,
+          segment.startSeconds >= previousStart, segment.endSeconds >= segment.startSeconds,
+          !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { throw RecordingError.audio("Core вернул некорректные интервалы расшифровки.") }
+        previousStart = segment.startSeconds
+      }
+      guard text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == segments.isEmpty else {
+        throw RecordingError.audio("Core вернул текст без соответствующих сегментов.")
+      }
+    }
+  }
 
   static func transcribe(audio: URL, directory: URL, executable: URL, models: URL) async throws
-    -> String
+    -> Transcript
   {
     try Task.checkCancellation()
     let config = directory.appendingPathComponent("core.json")
@@ -97,7 +130,11 @@ enum CoreTranscriber {
       throw RecordingError.audio("Core вернул недопустимый размер расшифровки.")
     }
     do {
-      return try JSONDecoder().decode(Transcript.self, from: Data(contentsOf: output)).text
+      let decoder = JSONDecoder()
+      decoder.keyDecodingStrategy = .convertFromSnakeCase
+      let transcript = try decoder.decode(Transcript.self, from: Data(contentsOf: output))
+      try transcript.validate()
+      return transcript
     } catch let error as DecodingError {
       throw NSError(
         domain: "Veles.CoreTranscription", code: 1,

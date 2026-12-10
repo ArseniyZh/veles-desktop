@@ -25,10 +25,10 @@ import AppKit
         try await service.prepare(
           audio: Bundle.main.resourceURL!.appendingPathComponent("speech.wav"))
         try Task.checkCancellation()
-        let text = try await service.transcribe()
+        let transcript = try await service.transcribe()
         try Task.checkCancellation()
         try await service.cleanup()
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        guard !transcript.segments.isEmpty,
           try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty
         else { throw RecordingError.audio("Пустой результат или незавершённая очистка.") }
         proof = Proof(

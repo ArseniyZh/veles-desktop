@@ -8,6 +8,7 @@ import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/models/recording_file_name.dart';
 import 'package:veles_desktop/data/models/recording_transcript.dart';
+import 'package:veles_desktop/data/models/transcript_segment.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
 import 'package:veles_desktop/data/services/storage/app_database.dart';
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
@@ -93,7 +94,16 @@ void main() {
     final RecordingTranscript result = RecordingTranscript(
       recordingId: item.id,
       audioSha256: (await repository.transcriptionSource(item)).sha256,
-      text: text,
+      segments: text.trim().isEmpty
+          ? []
+          : [
+              TranscriptSegment(
+                startSeconds: 0,
+                endSeconds: 2,
+                text: text,
+                timing: TranscriptTiming.chunk,
+              ),
+            ],
     );
     await repository.saveTranscript(result);
     return result;
@@ -105,7 +115,7 @@ void main() {
       final AudioRecording item = await publishWav();
       final RecordingTranscript result = await transcribe(item);
       final String oldText = await repository.transcriptPath(item);
-      expect(await File(oldText).readAsString(), '${result.text}\n');
+      expect(await File(oldText).readAsString(), result.formattedText);
       final AudioRecording renamed = await repository.rename(
         item,
         'Встреча команды',
@@ -116,7 +126,7 @@ void main() {
       expect((await repository.transcript(renamed))?.text, result.text);
       await File(newText).delete();
       expect((await repository.transcript(renamed))?.text, result.text);
-      expect(await File(newText).readAsString(), '${result.text}\n');
+      expect(await File(newText).readAsString(), result.formattedText);
       final File backup = File(p.join(sandbox.path, 'transcript.zip'));
       await store.exportTo(backup);
       await repository.delete(renamed);
@@ -146,7 +156,7 @@ void main() {
       );
       expect(
         await File(await repository.transcriptPath(item)).readAsString(),
-        '${result.text}\n',
+        result.formattedText,
       );
     },
   );
@@ -159,13 +169,55 @@ void main() {
   });
 
   test(
+    'publishes and restores timestamped blocks without compressing gaps',
+    () async {
+      final AudioRecording item = await publishWav();
+      final RecordingTranscript result = RecordingTranscript(
+        recordingId: item.id,
+        audioSha256: (await repository.transcriptionSource(item)).sha256,
+        segments: const [
+          TranscriptSegment(
+            startSeconds: 0,
+            endSeconds: 0.5,
+            text: 'Начало.',
+            timing: TranscriptTiming.chunk,
+          ),
+          TranscriptSegment(
+            startSeconds: 1.25,
+            endSeconds: 2,
+            text: 'После паузы.',
+            timing: TranscriptTiming.chunk,
+          ),
+        ],
+      );
+      const String expected =
+          '[начало записи]\n\n[00:00:00]\nНачало.\n\n'
+          '[00:00:01]\nПосле паузы.\n\n[конец записи]\n';
+      await repository.saveTranscript(result);
+      final File text = File(await repository.transcriptPath(item));
+      expect(await text.readAsString(), expected);
+      await text.delete();
+      final RecordingTranscript? saved = await repository.transcript(item);
+      expect(saved?.segments.last.startSeconds, 1.25);
+      expect(await text.readAsString(), expected);
+    },
+  );
+
+  test(
     'interrupted transcript publication finishes on reconciliation',
     () async {
       final AudioRecording item = await publishWav();
       final RecordingTranscript result = RecordingTranscript(
         recordingId: item.id,
         audioSha256: (await repository.transcriptionSource(item)).sha256,
-        text: 'Восстановленный результат',
+        segments: const [
+          TranscriptSegment(
+            startSeconds: 0,
+            endSeconds: 2,
+            text: 'Восстановленный результат',
+            timing: TranscriptTiming.chunk,
+          ),
+        ],
       );
       final Directory folder = File(repository.audioPath(item)).parent;
       await File(p.join(folder.path, '.transcript-pending.json'))
@@ -176,7 +228,7 @@ void main() {
       expect((await repository.transcript(item))?.text, result.text);
       expect(
         await File(await repository.transcriptPath(item)).readAsString(),
-        '${result.text}\n',
+        result.formattedText,
       );
       expect(
         await File(p.join(folder.path, '.transcript-pending.json')).exists(),
@@ -211,7 +263,7 @@ void main() {
       expect((await repository.transcript(renamed))?.text, result.text);
       expect(
         await File(await repository.transcriptPath(renamed)).readAsString(),
-        '${result.text}\n',
+        result.formattedText,
       );
     });
   }
@@ -244,7 +296,14 @@ void main() {
       final RecordingTranscript result = RecordingTranscript(
         recordingId: item.id,
         audioSha256: (await repository.transcriptionSource(item)).sha256,
-        text: ''.padRight(16 * 1024 * 1024, 'x'),
+        segments: [
+          TranscriptSegment(
+            startSeconds: 0,
+            endSeconds: 2,
+            text: ''.padRight(16 * 1024 * 1024, 'x'),
+            timing: TranscriptTiming.chunk,
+          ),
+        ],
       );
       await expectLater(
         repository.saveTranscript(result),

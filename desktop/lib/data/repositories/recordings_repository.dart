@@ -373,7 +373,7 @@ class RecordingsRepository {
             followLinks: false,
           );
           if (type == FileSystemEntityType.notFound) {
-            await _writeText(folder, saved, result.text);
+            await _writeText(folder, saved, result.formattedText);
           } else if (type != FileSystemEntityType.file) {
             throw const FormatException(
               'Файл расшифровки заменён другим объектом.',
@@ -473,7 +473,7 @@ class RecordingsRepository {
     if (!await pending.exists()) return;
     final RecordingTranscript result = await _readTranscript(pending, item.id);
     if (result.hasSpeech) {
-      await _writeText(folder, item, result.text);
+      await _writeText(folder, item, result.formattedText);
     } else {
       final File text = _textFile(folder, item);
       final FileSystemEntityType type = await FileSystemEntity.type(

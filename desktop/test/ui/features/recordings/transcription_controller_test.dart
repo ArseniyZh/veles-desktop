@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:veles_desktop/app/veles_app.dart';
 import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/models/recording_transcript.dart';
+import 'package:veles_desktop/data/models/transcript_segment.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
 import 'package:veles_desktop/data/services/recording/transcription_native.dart';
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
@@ -157,13 +158,20 @@ void main() {
     repository.saved = RecordingTranscript(
       recordingId: item.id,
       audioSha256: 'a'.padLeft(64, 'a'),
-      text: '',
+      segments: const [],
     );
     await controller.load(item);
     repository.saved = RecordingTranscript(
       recordingId: item.id,
       audioSha256: 'a'.padLeft(64, 'a'),
-      text: 'Обновлённый результат',
+      segments: const [
+        TranscriptSegment(
+          startSeconds: 0,
+          endSeconds: 2,
+          text: 'Обновлённый результат',
+          timing: TranscriptTiming.chunk,
+        ),
+      ],
     );
     await controller.load(item);
     expect(controller.result(item.id)?.text, 'Обновлённый результат');
@@ -179,7 +187,14 @@ void main() {
       RecordingTranscript(
         recordingId: item.id,
         audioSha256: 'a'.padLeft(64, 'a'),
-        text: 'Результат',
+        segments: const [
+          TranscriptSegment(
+            startSeconds: 0,
+            endSeconds: 2,
+            text: 'Результат',
+            timing: TranscriptTiming.chunk,
+          ),
+        ],
       ),
     );
     await reading;
@@ -285,10 +300,21 @@ class _Native extends TranscriptionNative {
   }
 
   @override
-  Future<String> transcribe() async {
+  Future<List<TranscriptSegment>> transcribe() async {
     runs++;
     if (failure case final PlatformException error) throw error;
-    return gate?.future ?? Future<String>.value(text);
+    final String recognized =
+        await (gate?.future ?? Future<String>.value(text));
+    return recognized.trim().isEmpty
+        ? []
+        : [
+            TranscriptSegment(
+              startSeconds: 0,
+              endSeconds: 2,
+              text: recognized,
+              timing: TranscriptTiming.chunk,
+            ),
+          ];
   }
 
   @override

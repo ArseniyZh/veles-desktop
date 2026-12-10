@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/models/recording_transcript.dart';
+import 'package:veles_desktop/data/models/transcript_segment.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
 import 'package:veles_desktop/data/services/recording/transcription_native.dart';
 
@@ -86,12 +87,12 @@ class TranscriptionController extends ChangeNotifier {
         if (_closing) return;
         phase = TranscriptionPhase.recognizing;
         _notify();
-        final String text = await native.transcribe();
+        final List<TranscriptSegment> segments = await native.transcribe();
         if (_closing) return;
         saved = RecordingTranscript(
           recordingId: item.id,
           audioSha256: source.sha256,
-          text: text,
+          segments: segments,
         );
         await repository.saveTranscript(saved);
       }

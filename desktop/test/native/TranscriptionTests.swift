@@ -91,13 +91,25 @@ import AVFoundation
     try await service.cleanup()
 
     let script = root.appendingPathComponent("fake-core")
-    try Data("#!/bin/sh\necho '{\"text\":\"Проверка расшифровки.\"}'\n".utf8).write(to: script)
+    let reply = """
+      {"text":"Проверка расшифровки.","segments":[
+        {"start_seconds":2.75,"end_seconds":3.2,"text":"Проверка расшифровки.","timing":"chunk"}]}
+      """
+    try Data("#!/bin/sh\ncat <<'JSON'\n\(reply)\nJSON\n".utf8).write(to: script)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-    let text = try await CoreTranscriber.transcribe(
+    let transcript = try await CoreTranscriber.transcribe(
       audio: root.appendingPathComponent("prepared.wav"), directory: root, executable: script,
       models: root)
-    try require(text == "Проверка расшифровки.", "Нарушен контракт результата Core.")
-    for reply in ["echo broken", "echo failure >&2; exit 1"] {
+    try require(transcript.text == "Проверка расшифровки.", "Нарушен контракт результата Core.")
+    try require(
+      transcript.segments.count == 1 && transcript.segments[0].startSeconds == 2.75
+        && transcript.segments[0].timing == .chunk,
+      "Потеряны сегменты и временные метки Core.")
+    for reply in [
+      "echo broken", "echo failure >&2; exit 1",
+      "echo '{\"text\":\"Текст\",\"segments\":[]}'",
+      "echo '{\"text\":\"Текст\",\"segments\":[{\"start_seconds\":2,\"end_seconds\":1,\"text\":\"Текст\",\"timing\":\"chunk\"}]}'",
+    ] {
       try Data("#!/bin/sh\n\(reply)\n".utf8).write(to: script)
       var rejected = false
       do {

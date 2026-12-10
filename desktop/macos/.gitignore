@@ -1,0 +1,7 @@
+# Артефакты Flutter
+**/Flutter/ephemeral/
+**/Pods/
+
+# Локальные данные Xcode
+**/dgph
+**/xcuserdata/

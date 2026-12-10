@@ -1,0 +1,6 @@
+PRODUCT_NAME = Veles
+PRODUCT_BUNDLE_IDENTIFIER = io.github.velesui.desktop
+PRODUCT_COPYRIGHT = Copyright © 2026 Veles contributors
+
+CODE_SIGN_STYLE = Manual
+#include? "Signing.local.xcconfig"

@@ -1,0 +1,5 @@
+#include "../../Flutter/Flutter-Release.xcconfig"
+#include "Warnings.xcconfig"
+
+// Единая поставка Core и Desktop пока поддерживает только Apple Silicon.
+ARCHS = arm64

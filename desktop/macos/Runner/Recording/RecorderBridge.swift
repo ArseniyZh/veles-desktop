@@ -1,0 +1,222 @@
+import AVFoundation
+import Cocoa
+import FlutterMacOS
+
+@MainActor
+final class RecorderBridge: NSObject {
+  private let channel: FlutterMethodChannel
+  private weak var window: NSWindow?
+  private let session = RecordingSession()
+  private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+  private let popover = NSPopover()
+  private let panel = RecorderPopover()
+  private var timer: Timer?
+  private var configurationObserver: NSObjectProtocol?
+  private var sleepObserver: NSObjectProtocol?
+  private let playback = AudioPlayback()
+  private let waveform = WaveformExtractor()
+  private var quitting = false
+  private(set) var allowsTermination = false
+
+  init(messenger: FlutterBinaryMessenger, window: NSWindow) {
+    self.window = window
+    channel = FlutterMethodChannel(name: "io.github.velesui/recording", binaryMessenger: messenger)
+    super.init()
+    channel.setMethodCallHandler { [weak self] call, result in
+      Task { @MainActor in
+        guard let self else {
+          result(FlutterError(code: "closed", message: "Аудиосервис завершён.", details: nil))
+          return
+        }
+        do { result(try await self.handle(call)) } catch is CancellationError {
+          result(
+            FlutterError(code: "cancelled", message: "Подготовка дорожки отменена.", details: nil))
+        } catch {
+          result(FlutterError(code: "recording", message: error.localizedDescription, details: nil))
+        }
+      }
+    }
+    session.onChange = { [weak self] in self?.refresh() }
+    panel.onToggle = { [weak self] in
+      guard let self else { return }
+      Task { do { try await self.toggleRecording() } catch { self.session.report(error) } }
+    }
+    panel.onLibrary = { [weak self] in self?.showLibrary() }
+    panel.onQuit = { NSApp.terminate(nil) }
+    popover.contentViewController = panel
+    popover.behavior = .transient
+    statusItem.button?.image = NSImage(
+      systemSymbolName: "waveform", accessibilityDescription: "Veles — запись звука")
+    statusItem.button?.target = self
+    statusItem.button?.action = #selector(togglePopover)
+    timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.session.checkHealth()
+        self?.refresh()
+      }
+    }
+    sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor in
+        self?.session.interrupt("Mac переходит в сон. Доступная часть записи сохранена.")
+      }
+    }
+    configurationObserver = NotificationCenter.default.addObserver(
+      forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor in
+        self?.session.interrupt("Изменилось аудиоустройство. Доступная часть записи сохранена.")
+      }
+    }
+  }
+
+  private func handle(_ call: FlutterMethodCall) async throws -> Any? {
+    let arguments = call.arguments as? [String: Any] ?? [:]
+    switch call.method {
+    case "configure":
+      guard let path = arguments["root"] as? String else { throw RecordingError.invalidSession }
+      try session.configure(root: URL(fileURLWithPath: path, isDirectory: true))
+      waveform.configure(
+        cache: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(
+          "waveform-cache", isDirectory: true))
+      return nil
+    case "activate":
+      session.activate()
+      return nil
+    case "start":
+      playback.pause()
+      try await session.start()
+      return nil
+    case "stop":
+      try await session.stop(reason: nil)
+      return nil
+    case "status": return snapshot()
+    case "acknowledge":
+      guard let id = arguments["id"] as? String else { throw RecordingError.invalidSession }
+      session.acknowledge(id: id)
+      return nil
+    case "recover":
+      guard let id = arguments["id"] as? String else { throw RecordingError.invalidSession }
+      return try await session.recover(id: id).channelValue
+    case "waveform":
+      guard let id = arguments["id"] as? String, let path = arguments["path"] as? String else {
+        throw RecordingError.invalidSession
+      }
+      return try await waveform.extract(id: id, audio: URL(fileURLWithPath: path)).channelValue
+    case "cancelWaveform":
+      waveform.cancel()
+      return nil
+    case "loadPlayback":
+      guard let id = arguments["id"] as? String, UUID(uuidString: id) != nil,
+        let path = arguments["path"] as? String
+      else { throw RecordingError.invalidSession }
+      return try playback.load(id: id, url: URL(fileURLWithPath: path)).channelValue
+    case "play":
+      guard session.phase != .recording, session.phase != .preparing,
+        let id = arguments["id"] as? String
+      else { throw RecordingError.audio("Прослушивание недоступно во время записи.") }
+      return try playback.play(id: id).channelValue
+    case "pause": return playback.pause().channelValue
+    case "seek":
+      guard let id = arguments["id"] as? String, let position = arguments["positionMs"] as? Int
+      else {
+        throw RecordingError.invalidSession
+      }
+      return try playback.seek(id: id, positionMs: position).channelValue
+    case "playbackOptions":
+      guard let volume = arguments["volume"] as? Double,
+        let speed = arguments["speed"] as? Double
+      else { throw RecordingError.invalidSession }
+      return try playback.setOptions(volume: Float(volume), speed: Float(speed)).channelValue
+    case "playbackStatus":
+      var state = playback.state.channelValue
+      state["visible"] =
+        window?.isVisible == true && window?.isMiniaturized == false && !NSApp.isHidden
+      return state
+    case "finishQuit":
+      waveform.cancel()
+      playback.close()
+      allowsTermination = true
+      NSApp.terminate(nil)
+      return nil
+    default: return FlutterMethodNotImplemented
+    }
+  }
+
+  private func toggleRecording() async throws {
+    if session.phase == .recording {
+      try await session.stop(reason: nil)
+    } else {
+      playback.pause()
+      try await session.start()
+    }
+  }
+
+  private func snapshot() -> [String: Any] {
+    let levels = session.levels
+    var value: [String: Any] = [
+      "phase": session.phase.rawValue, "elapsedMs": session.elapsedMs,
+      "systemLevel": levels.0, "microphoneLevel": levels.1,
+
+    ]
+    if let message = session.message { value["message"] = message }
+    if let completed = session.completed { value["completed"] = completed.channelValue }
+    return value
+  }
+
+  private func refresh() {
+    let seconds = session.elapsedMs / 1000
+    statusItem.button?.title =
+      session.phase == .recording ? String(format: " %02d:%02d", seconds / 60, seconds % 60) : ""
+    statusItem.button?.contentTintColor = session.phase == .recording ? .systemRed : nil
+    panel.update(
+      ready: session.isReady, phase: session.phase, elapsed: seconds, levels: session.levels,
+      message: session.message)
+  }
+
+  @objc private func togglePopover() {
+    guard let button = statusItem.button else { return }
+    if popover.isShown {
+      popover.performClose(nil)
+    } else {
+      popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+  }
+
+  func showLibrary() {
+    popover.performClose(nil)
+    window?.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+  }
+
+  func requestQuit() {
+    guard !quitting else { return }
+    if !session.isReady {
+      allowsTermination = true
+      NSApp.terminate(nil)
+      return
+    }
+    guard session.phase != .preparing, session.phase != .finalizing else {
+      showLibrary()
+      return
+    }
+    if session.phase == .recording {
+      let alert = NSAlert()
+      alert.messageText = "Остановить запись и завершить Veles?"
+      alert.informativeText = "Доступная часть записи будет сохранена."
+      alert.addButton(withTitle: "Сохранить и завершить")
+      alert.addButton(withTitle: "Отмена")
+      NSApp.activate(ignoringOtherApps: true)
+      guard alert.runModal() == .alertFirstButtonReturn else { return }
+    }
+    quitting = true
+    channel.invokeMethod("quitRequested", arguments: nil) { [weak self] result in
+      if let error = result as? FlutterError {
+        self?.quitting = false
+        self?.session.report(RecordingError.audio(error.message ?? "Не удалось завершить Veles."))
+        self?.showLibrary()
+      }
+    }
+  }
+}

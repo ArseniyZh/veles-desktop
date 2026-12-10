@@ -1,0 +1,213 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:veles_desktop/data/models/audio_recording.dart';
+import 'package:veles_desktop/data/models/recording_snapshot.dart';
+import 'package:veles_desktop/data/services/recording/recording_native.dart';
+import 'package:veles_desktop/data/repositories/recordings_repository.dart';
+import 'package:veles_desktop/ui/features/recordings/playback/playback_controller.dart';
+import 'package:veles_desktop/ui/features/recordings/playback/waveform_controller.dart';
+
+class RecordingController extends ChangeNotifier {
+  static const Duration _pollInterval = Duration(milliseconds: 250);
+  RecordingController(
+    this.repository, {
+    this.native = const RecordingNative(),
+  }) {
+    playback = PlaybackController(audioPath: repository.audioPath);
+    waveform = WaveformController(audioPath: repository.audioPath);
+  }
+  late final PlaybackController playback;
+  late final WaveformController waveform;
+  final ValueNotifier<RecordingSnapshot> capture =
+      ValueNotifier<RecordingSnapshot>(const RecordingSnapshot());
+  final RecordingsRepository repository;
+  final RecordingNative native;
+  RecordingSnapshot snapshot = const RecordingSnapshot();
+  List<AudioRecording> recordings = const [];
+
+  String? error;
+  bool initialized = false;
+  bool busy = false;
+  Timer? _timer;
+  bool _polling = false;
+  bool _closing = false;
+  bool _disposed = false;
+
+  Future<void> initialize() async {
+    if (_disposed) {
+      return;
+    }
+    native.onQuit(_quit);
+    try {
+      await native.configure(repository.working.path);
+      if (_disposed) {
+        return;
+      }
+      for (final String id in await repository.pending()) {
+        if (_disposed) {
+          return;
+        }
+        try {
+          final AudioRecording recovered = await native.recover(id);
+          if (_disposed) {
+            return;
+          }
+          await repository.publish(recovered);
+        } catch (failure) {
+          error =
+              'Не удалось восстановить запись $id: $failure. Исходные файлы сохранены.';
+        }
+      }
+      if (_disposed) {
+        return;
+      }
+      await repository.reconcile();
+      if (_disposed) {
+        return;
+      }
+      recordings = await repository.list();
+      if (_disposed) {
+        return;
+      }
+      await native.activate();
+      if (_disposed) {
+        return;
+      }
+      initialized = true;
+      playback.startPolling();
+    } catch (failure) {
+      error = _failureMessage(failure);
+    }
+    if (_disposed) {
+      return;
+    }
+    _timer = Timer.periodic(_pollInterval, (_) => unawaited(_poll()));
+    _notifyState();
+  }
+
+  Future<void> _poll() async {
+    if (_polling || _closing || _disposed) {
+      return;
+    }
+    _polling = true;
+    try {
+      snapshot = await native.snapshot();
+      if (_disposed) {
+        return;
+      }
+      capture.value = snapshot;
+      await playback.setBlocked(
+        snapshot.phase == CapturePhase.recording ||
+            snapshot.phase == CapturePhase.preparing,
+      );
+      await _publishCompleted();
+    } catch (failure) {
+      final String message = _failureMessage(failure);
+      if (error != message) {
+        error = message;
+        _notifyState();
+      }
+    } finally {
+      _polling = false;
+    }
+  }
+
+  Future<void> _publishCompleted() async {
+    final AudioRecording? completed = snapshot.completed;
+    if (completed == null) {
+      return;
+    }
+    await repository.publish(completed);
+    await native.acknowledge(completed.id);
+    recordings = await repository.list();
+    final AudioRecording? saved = recordings
+        .where((AudioRecording item) => item.id == completed.id)
+        .firstOrNull;
+    if (saved != null && !_closing) {
+      unawaited(select(saved));
+    }
+    _notifyState();
+  }
+
+  Future<void> toggle() => _perform(() async {
+    if (snapshot.phase == CapturePhase.recording) {
+      await native.stop();
+    } else {
+      await playback.setBlocked(true);
+      await native.start();
+    }
+  });
+
+  Future<void> select(AudioRecording item) async {
+    if (_disposed || _closing) {
+      return;
+    }
+    final Future<void> preparation = playback.select(item);
+    final Future<void> analysis = waveform.load(item);
+    await Future.wait([preparation, analysis]);
+  }
+
+  Future<void> _perform(Future<void> Function() operation) async {
+    if (busy || _closing || _disposed) {
+      return;
+    }
+    busy = true;
+    error = null;
+    _notifyState();
+    try {
+      await operation();
+    } catch (failure) {
+      error = _failureMessage(failure);
+    } finally {
+      busy = false;
+      await _poll();
+      _notifyState();
+    }
+  }
+
+  Future<void> _quit() async {
+    _closing = true;
+    _timer?.cancel();
+    while (_polling || busy) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    try {
+      await playback.pauseForExit();
+      await waveform.cancel();
+      await native.stop();
+      snapshot = await native.snapshot();
+      await _publishCompleted();
+      await repository.store.close();
+      await native.finishQuit();
+    } catch (failure) {
+      _closing = false;
+      error = _failureMessage(failure);
+      _notifyState();
+      _timer = Timer.periodic(_pollInterval, (_) => unawaited(_poll()));
+      rethrow;
+    }
+  }
+
+  String _failureMessage(Object failure) => failure is PlatformException
+      ? failure.message ?? 'Не удалось выполнить операцию записи.'
+      : failure.toString();
+
+  void _notifyState() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    native.onQuit(null);
+    _timer?.cancel();
+    playback.dispose();
+    waveform.dispose();
+    capture.dispose();
+    super.dispose();
+  }
+}

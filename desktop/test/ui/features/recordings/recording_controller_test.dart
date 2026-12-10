@@ -1,0 +1,207 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:veles_desktop/data/repositories/recordings_repository.dart';
+import 'package:veles_desktop/data/services/storage/data_paths.dart';
+import 'package:veles_desktop/data/services/storage/local_data_store.dart';
+import 'package:veles_desktop/ui/features/recordings/recording_controller.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const MethodChannel channel = MethodChannel('io.github.velesui/recording');
+  const String id = 'a2222222-2222-4222-8222-222222222222';
+  late Directory sandbox;
+  late LocalDataStore store;
+  late RecordingController controller;
+  late Map<String, Object?> state;
+  late List<String> calls;
+  bool denyStart = false;
+  Completer<void>? configureGate;
+
+  setUp(() async {
+    sandbox = await Directory.systemTemp.createTemp('veles-controller-test-');
+    store = await LocalDataStore.open(
+      paths: DataPaths(sandbox),
+      appVersion: 'test',
+    );
+    controller = RecordingController(RecordingsRepository(store));
+    calls = [];
+    denyStart = false;
+    configureGate = null;
+    state = {
+      'phase': 'idle',
+      'elapsedMs': 0,
+      'systemLevel': 0.0,
+      'microphoneLevel': 0.0,
+      'playing': false,
+      'positionMs': 0,
+    };
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+          calls.add(call.method);
+          switch (call.method) {
+            case 'configure':
+              await configureGate?.future;
+              return null;
+            case 'status':
+              return state;
+            case 'start':
+              if (denyStart) {
+                throw PlatformException(
+                  code: 'recording',
+                  message: 'Разрешите микрофон',
+                );
+              }
+              state['phase'] = 'recording';
+              return null;
+            case 'stop':
+              state['phase'] = 'idle';
+              return null;
+            case 'loadPlayback':
+              final Object? arguments = call.arguments;
+              return {
+                'recordingId': arguments is Map ? arguments['id'] : null,
+                'phase': 'paused',
+                'positionMs': 0,
+                'durationMs': 2000,
+                'revision': 1,
+              };
+            case 'playbackStatus':
+            case 'pause':
+              return {
+                'phase': 'idle',
+                'positionMs': 0,
+                'durationMs': 0,
+                'revision': 0,
+              };
+            case 'waveform':
+              return {
+                'durationMs': 2000,
+                'intervalMs': 50,
+                'peaks': List<double>.filled(40, 0),
+                'rms': List<double>.filled(40, 0),
+              };
+            case 'acknowledge':
+              state.remove('completed');
+              return null;
+            default:
+              return null;
+          }
+        });
+  });
+  tearDown(() async {
+    controller.dispose();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+    await store.close();
+    await sandbox.delete(recursive: true);
+  });
+
+  test(
+    'activates only after storage recovery and surfaces permission failures',
+    () async {
+      await controller.initialize();
+      expect(controller.initialized, isTrue);
+      expect(calls.take(2), ['configure', 'activate']);
+      denyStart = true;
+      await controller.toggle();
+      expect(controller.error, contains('Разрешите микрофон'));
+      expect(controller.busy, isFalse);
+      denyStart = false;
+      await controller.toggle();
+      expect(controller.error, isNull);
+      expect(controller.snapshot.phase.name, 'recording');
+    },
+  );
+
+  test(
+    'does not activate capture after disposal during configuration',
+    () async {
+      configureGate = Completer<void>();
+      final RecordingController abandoned = RecordingController(
+        controller.repository,
+      );
+      final Future<void> initialization = abandoned.initialize();
+      await Future<void>.delayed(Duration.zero);
+      abandoned.dispose();
+      configureGate!.complete();
+      await initialization;
+      expect(abandoned.initialized, isFalse);
+      expect(calls, ['configure']);
+    },
+  );
+
+  test(
+    'closes storage after capture stops and before confirming native quit',
+    () async {
+      await controller.initialize();
+      final Completer<ByteData?> reply = Completer<ByteData?>();
+      TestDefaultBinaryMessengerBinding.instance.channelBuffers.push(
+        channel.name,
+        channel.codec.encodeMethodCall(const MethodCall('quitRequested')),
+        reply.complete,
+      );
+      final ByteData? result = await reply.future;
+      expect(result, isNotNull);
+      expect(channel.codec.decodeEnvelope(result!), isNull);
+      expect(calls.sublist(calls.length - 3), ['stop', 'status', 'finishQuit']);
+      final LocalDataStore reopened = await LocalDataStore.open(
+        paths: DataPaths(sandbox),
+        appVersion: 'reopened',
+      );
+      await reopened.close();
+    },
+  );
+
+  test(
+    'publishes the completed native session before acknowledging it',
+    () async {
+      await controller.initialize();
+      final Map<String, Object?> item = {
+        'id': id,
+        'createdAt': '2026-12-10T09:00:00Z',
+        'durationMs': 2000,
+        'status': 'ready',
+        'microphoneName': 'Microphone',
+      };
+      final Directory folder = Directory(
+        p.join(controller.repository.working.path, id),
+      );
+      await folder.create();
+      await File(p.join(folder.path, 'session.json'))
+          .writeAsString(jsonEncode(item));
+      await File(p.join(folder.path, 'recording.m4a')).writeAsBytes([1]);
+      state['completed'] = item;
+      await controller.toggle();
+      expect(controller.recordings.single.id, id);
+      expect(
+        calls.indexOf('acknowledge'),
+        lessThan(calls.indexOf('loadPlayback')),
+      );
+      expect(calls.indexOf('acknowledge'), lessThan(calls.indexOf('waveform')));
+      expect(await folder.exists(), isFalse);
+    },
+  );
+
+  test(
+    'keeps an unpublishable session pending without acknowledging data loss',
+    () async {
+      await controller.initialize();
+      state['completed'] = {
+        'id': id,
+        'createdAt': '2026-12-10T09:00:00Z',
+        'durationMs': 2000,
+        'status': 'ready',
+        'microphoneName': 'Microphone',
+      };
+      await controller.toggle();
+      expect(controller.error, isNotNull);
+      expect(calls, isNot(contains('acknowledge')));
+      expect(controller.recordings, isEmpty);
+    },
+  );
+}

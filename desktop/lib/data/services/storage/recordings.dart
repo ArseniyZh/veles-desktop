@@ -1,0 +1,13 @@
+import 'package:drift/drift.dart';
+
+class Recordings extends Table {
+  TextColumn get id => text()();
+  DateTimeColumn get createdAt => dateTime()();
+  IntColumn get durationMs => integer()();
+  TextColumn get status => text()();
+  TextColumn get microphoneName => text()();
+  TextColumn get warning => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}

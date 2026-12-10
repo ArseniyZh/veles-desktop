@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:veles_desktop/app/veles_app.dart';
 import 'package:veles_desktop/data/models/audio_recording.dart';
+import 'package:veles_desktop/data/models/recording_transcript.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
 import 'package:veles_desktop/data/services/storage/local_data_store.dart';
@@ -140,6 +141,8 @@ void main() {
   testWidgets('Repeated header taps collapse and reopen the same player', (
     WidgetTester tester,
   ) async {
+    controller.dispose();
+    controller = RecordingController(_NoTranscriptRepository(store));
     final AudioRecording item = AudioRecording(
       id: id,
       createdAt: DateTime.utc(2026),
@@ -329,4 +332,11 @@ void main() {
       expect(controller.recordings, isEmpty);
     },
   );
+}
+
+class _NoTranscriptRepository extends RecordingsRepository {
+  _NoTranscriptRepository(super.store);
+
+  @override
+  Future<RecordingTranscript?> transcript(AudioRecording item) async => null;
 }

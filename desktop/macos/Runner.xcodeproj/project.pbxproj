@@ -40,6 +40,9 @@
 		AB000000000000000000000A /* RecordingStatusIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000A /* RecordingStatusIcon.swift */; };
 		AB000000000000000000000B /* RecordingAudioLevel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000B /* RecordingAudioLevel.swift */; };
 		AB000000000000000000000C /* RecordingMenuHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000C /* RecordingMenuHeader.swift */; };
+		AB000000000000000000000D /* CoreTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000D; };
+		AB000000000000000000000E /* TranscriptionAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000E; };
+		AB000000000000000000000F /* TranscriptionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000000F; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -96,6 +99,9 @@
 		AA000000000000000000000A /* RecordingStatusIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/RecordingStatusIcon.swift; sourceTree = "<group>"; };
 		AA000000000000000000000B /* RecordingAudioLevel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/RecordingAudioLevel.swift; sourceTree = "<group>"; };
 		AA000000000000000000000C /* RecordingMenuHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/RecordingMenuHeader.swift; sourceTree = "<group>"; };
+		AA000000000000000000000D /* CoreTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/CoreTranscriber.swift; sourceTree = "<group>"; };
+		AA000000000000000000000E /* TranscriptionAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/TranscriptionAudio.swift; sourceTree = "<group>"; };
+		AA000000000000000000000F /* TranscriptionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/TranscriptionService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -166,6 +172,9 @@
 			isa = PBXGroup;
 			children = (
 				AA0000000000000000000008 /* WaveformExtractor.swift */,
+				AA000000000000000000000D /* CoreTranscriber.swift */,
+				AA000000000000000000000E /* TranscriptionAudio.swift */,
+				AA000000000000000000000F /* TranscriptionService.swift */,
 				AA000000000000000000000C /* RecordingMenuHeader.swift */,
 				AA000000000000000000000B /* RecordingAudioLevel.swift */,
 				AA000000000000000000000A /* RecordingStatusIcon.swift */,
@@ -330,6 +339,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				AB0000000000000000000008 /* WaveformExtractor.swift in Sources */,
+				AB000000000000000000000D /* CoreTranscriber.swift in Sources */,
+				AB000000000000000000000E /* TranscriptionAudio.swift in Sources */,
+				AB000000000000000000000F /* TranscriptionService.swift in Sources */,
 				AB000000000000000000000C /* RecordingMenuHeader.swift in Sources */,
 				AB000000000000000000000B /* RecordingAudioLevel.swift in Sources */,
 				AB000000000000000000000A /* RecordingStatusIcon.swift in Sources */,

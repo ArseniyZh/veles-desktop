@@ -202,6 +202,7 @@ class _RecordingsPageState extends State<RecordingsPage>
                             recording: recording,
                             playback: controller.playback,
                             waveform: controller.waveform,
+                            transcription: controller.transcription,
                             firstInDay: first,
                             lastInDay: last,
                             onSelect: () => controller.togglePlayer(recording),
@@ -209,7 +210,10 @@ class _RecordingsPageState extends State<RecordingsPage>
                                 controller.rename(recording, name),
                             onDelete: () => controller.delete(recording),
                             actionsEnabled:
-                                controller.initialized && !controller.busy,
+                                controller.initialized &&
+                                !controller.busy &&
+                                controller.transcription.activeId !=
+                                    recording.id,
                           ),
                       };
                     },

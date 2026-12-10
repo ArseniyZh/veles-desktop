@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/models/recording_file_name.dart';
+import 'package:veles_desktop/data/models/recording_transcript.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
 import 'package:veles_desktop/data/services/storage/app_database.dart';
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
@@ -84,6 +85,218 @@ void main() {
       3,
     ]);
   });
+
+  Future<RecordingTranscript> transcribe(
+    AudioRecording item, {
+    String text = 'Проверка расшифровки.',
+  }) async {
+    final RecordingTranscript result = RecordingTranscript(
+      recordingId: item.id,
+      audioSha256: (await repository.transcriptionSource(item)).sha256,
+      text: text,
+    );
+    await repository.saveTranscript(result);
+    return result;
+  }
+
+  test(
+    'transcript survives restart, rename, missing TXT and backup restore',
+    () async {
+      final AudioRecording item = await publishWav();
+      final RecordingTranscript result = await transcribe(item);
+      final String oldText = await repository.transcriptPath(item);
+      expect(await File(oldText).readAsString(), '${result.text}\n');
+      final AudioRecording renamed = await repository.rename(
+        item,
+        'Встреча команды',
+      );
+      final String newText = await repository.transcriptPath(renamed);
+      expect(newText, endsWith('Встреча команды.txt'));
+      expect(await File(oldText).exists(), isFalse);
+      expect((await repository.transcript(renamed))?.text, result.text);
+      await File(newText).delete();
+      expect((await repository.transcript(renamed))?.text, result.text);
+      expect(await File(newText).readAsString(), '${result.text}\n');
+      final File backup = File(p.join(sandbox.path, 'transcript.zip'));
+      await store.exportTo(backup);
+      await repository.delete(renamed);
+      await store.restoreFrom(backup);
+      await repository.reconcile();
+      expect((await repository.transcript(renamed))?.text, result.text);
+      await store.close();
+      store = await LocalDataStore.open(paths: paths, appVersion: 'test');
+      repository = RecordingsRepository(store);
+      expect((await repository.transcript(renamed))?.text, result.text);
+      await repository.delete(renamed);
+      expect(await File(newText).exists(), isFalse);
+      expect(await repository.list(), isEmpty);
+    },
+  );
+
+  test(
+    'audio change invalidates a transcript and rejects a stale result',
+    () async {
+      final AudioRecording item = await publishWav();
+      final RecordingTranscript result = await transcribe(item);
+      await File(repository.audioPath(item)).writeAsBytes([9, 8, 7]);
+      expect(await repository.transcript(item), isNull);
+      await expectLater(
+        repository.saveTranscript(result),
+        throwsFormatException,
+      );
+      expect(
+        await File(await repository.transcriptPath(item)).readAsString(),
+        '${result.text}\n',
+      );
+    },
+  );
+
+  test('silence is a persisted successful result without a TXT file', () async {
+    final AudioRecording item = await publishWav();
+    await transcribe(item, text: '  \n');
+    expect((await repository.transcript(item))?.hasSpeech, isFalse);
+    expect(await File(await repository.transcriptPath(item)).exists(), isFalse);
+  });
+
+  test(
+    'interrupted transcript publication finishes on reconciliation',
+    () async {
+      final AudioRecording item = await publishWav();
+      final RecordingTranscript result = RecordingTranscript(
+        recordingId: item.id,
+        audioSha256: (await repository.transcriptionSource(item)).sha256,
+        text: 'Восстановленный результат',
+      );
+      final Directory folder = File(repository.audioPath(item)).parent;
+      await File(p.join(folder.path, '.transcript-pending.json'))
+          .writeAsString(result.encode());
+      await File(p.join(folder.path, '.transcript-text.tmp'))
+          .writeAsString('partial');
+      await repository.reconcile();
+      expect((await repository.transcript(item))?.text, result.text);
+      expect(
+        await File(await repository.transcriptPath(item)).readAsString(),
+        '${result.text}\n',
+      );
+      expect(
+        await File(p.join(folder.path, '.transcript-pending.json')).exists(),
+        isFalse,
+      );
+    },
+  );
+
+  for (final int phase in [0, 1, 2]) {
+    test('recovers transcript rename after file operation $phase', () async {
+      final AudioRecording item = await publishWav();
+      final RecordingTranscript result = await transcribe(item);
+      final AudioRecording renamed = item.withFileName('Переименовано.wav');
+      final Directory folder = File(repository.audioPath(item)).parent;
+      await File(p.join(folder.path, '.rename-session.json'))
+          .writeAsString(jsonEncode(renamed.toMap()));
+      await File(repository.audioPath(item))
+          .rename(repository.audioPath(renamed));
+      if (phase >= 1) {
+        await File(await repository.transcriptPath(item))
+            .rename(p.join(folder.path, '.rename-transcript'));
+      }
+      if (phase >= 2) {
+        await File(p.join(folder.path, '.rename-transcript'))
+            .rename(p.join(folder.path, 'Переименовано.txt'));
+      }
+      await repository.reconcile();
+      expect(
+        (await repository.list()).single.audioFileName,
+        renamed.audioFileName,
+      );
+      expect((await repository.transcript(renamed))?.text, result.text);
+      expect(
+        await File(await repository.transcriptPath(renamed)).readAsString(),
+        '${result.text}\n',
+      );
+    });
+  }
+
+  test(
+    'unowned TXT collision is preserved on publication and rename',
+    () async {
+      final AudioRecording item = await publishWav();
+      final File text = File(await repository.transcriptPath(item));
+      await text.writeAsString('Пользовательский файл');
+      await expectLater(transcribe(item), throwsFormatException);
+      expect(await text.readAsString(), 'Пользовательский файл');
+      await text.delete();
+      await transcribe(item);
+      final File occupied = File(p.join(text.parent.path, 'Встреча.txt'));
+      await occupied.writeAsString('Существующий файл');
+      await expectLater(
+        repository.rename(item, 'Встреча'),
+        throwsFormatException,
+      );
+      expect(await File(repository.audioPath(item)).exists(), isTrue);
+      expect(await occupied.readAsString(), 'Существующий файл');
+    },
+  );
+
+  test(
+    'oversized transcript is rejected before creating a publication intent',
+    () async {
+      final AudioRecording item = await publishWav();
+      final RecordingTranscript result = RecordingTranscript(
+        recordingId: item.id,
+        audioSha256: (await repository.transcriptionSource(item)).sha256,
+        text: ''.padRight(16 * 1024 * 1024, 'x'),
+      );
+      await expectLater(
+        repository.saveTranscript(result),
+        throwsFormatException,
+      );
+      final Directory folder = File(repository.audioPath(item)).parent;
+      expect(
+        await File(p.join(folder.path, '.transcript-pending.json')).exists(),
+        isFalse,
+      );
+      await repository.reconcile();
+      expect(await repository.transcript(item), isNull);
+    },
+  );
+
+  test(
+    'corrupt transcript metadata prevents rename before moving audio',
+    () async {
+      final AudioRecording item = await publishWav();
+      await transcribe(item);
+      final Directory folder = File(repository.audioPath(item)).parent;
+      await File(p.join(folder.path, '.transcript.json'))
+          .writeAsString('broken');
+      await expectLater(
+        repository.rename(item, 'Новое название'),
+        throwsFormatException,
+      );
+      expect(await File(repository.audioPath(item)).exists(), isTrue);
+      expect(
+        await File(p.join(folder.path, '.rename-session.json')).exists(),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'corrupt metadata does not authorize replacing an existing TXT',
+    () async {
+      final AudioRecording item = await publishWav();
+      await transcribe(item);
+      final Directory folder = File(repository.audioPath(item)).parent;
+      await File(p.join(folder.path, '.transcript.json'))
+          .writeAsString('broken');
+      final File text = File(await repository.transcriptPath(item));
+      await text.writeAsString('Сохранить этот текст');
+      await expectLater(
+        transcribe(item, text: 'Другой результат'),
+        throwsFormatException,
+      );
+      expect(await text.readAsString(), 'Сохранить этот текст');
+    },
+  );
 
   test(
     'recovers publication interrupted between rename and database insert',

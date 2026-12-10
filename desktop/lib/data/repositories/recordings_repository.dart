@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:drift/drift.dart';
 import 'package:path/path.dart' as p;
 import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/models/recording_file_name.dart';
+import 'package:veles_desktop/data/models/recording_transcript.dart';
 import 'package:veles_desktop/data/services/storage/app_database.dart';
 import 'package:veles_desktop/data/services/storage/local_data_store.dart';
 
@@ -16,6 +19,9 @@ class RecordingsRepository {
   static const _renameManifest = '.rename-session.json';
   static const _renameAudio = '.rename-audio';
   static const _deletingSuffix = '.deleting';
+  static const _transcriptManifest = '.transcript.json';
+  static const _pendingTranscript = '.transcript-pending.json';
+  static const _temporaryTranscript = '.rename-transcript';
 
   Directory get working => store.paths.recordingWork;
 
@@ -94,47 +100,77 @@ class RecordingsRepository {
         .insertOnConflictUpdate(_row(saved));
   });
 
-  Future<AudioRecording> rename(AudioRecording recording, String title) =>
-      store.withData((database, files) async {
-        final Directory folder = _folder(files, recording.id);
-        await _finishRename(folder);
-        final AudioRecording current = await _read(folder);
-        final String name = RecordingFileName.renamed(
-          current.audioFileName,
-          title,
+  Future<AudioRecording> rename(
+    AudioRecording recording,
+    String title,
+  ) => store.withData((database, files) async {
+    final Directory folder = _folder(files, recording.id);
+    await _finishRename(folder);
+    final AudioRecording current = await _read(folder);
+    await _finishTranscript(folder, current);
+    final File transcriptManifest = File(
+      p.join(folder.path, _transcriptManifest),
+    );
+    final FileSystemEntityType transcriptType = await FileSystemEntity.type(
+      transcriptManifest.path,
+      followLinks: false,
+    );
+    if (transcriptType != FileSystemEntityType.notFound) {
+      await _readTranscript(transcriptManifest, current.id);
+      final FileSystemEntityType textType = await FileSystemEntity.type(
+        _textFile(folder, current).path,
+        followLinks: false,
+      );
+      if (textType != FileSystemEntityType.notFound &&
+          textType != FileSystemEntityType.file) {
+        throw const FormatException(
+          'Файл расшифровки отсутствует или заменён другим объектом.',
         );
-        if (name == current.audioFileName) {
-          await database
-              .into(database.recordings)
-              .insertOnConflictUpdate(_row(current));
-          return current;
-        }
-        final File source = File(p.join(folder.path, current.audioFileName));
-        if (await FileSystemEntity.type(source.path, followLinks: false) !=
-            FileSystemEntityType.file) {
-          throw const FormatException(
-            'У записи нет готового аудиофайла для переименования.',
-          );
-        }
-        final File destination = File(p.join(folder.path, name));
-        if (await FileSystemEntity.type(destination.path, followLinks: false) !=
-                FileSystemEntityType.notFound &&
-            !await FileSystemEntity.identical(source.path, destination.path)) {
-          throw const FormatException(
-            'Файл с таким именем уже существует в каталоге записи.',
-          );
-        }
-        final AudioRecording updated = current.withFileName(name);
-        final File staged = File(p.join(folder.path, _renameManifest));
-        final File temporary = File('${staged.path}.tmp');
-        await temporary.writeAsString(jsonEncode(updated.toMap()), flush: true);
-        await temporary.rename(staged.path);
-        await _finishRename(folder);
-        await database
-            .into(database.recordings)
-            .insertOnConflictUpdate(_row(updated));
-        return updated;
-      });
+      }
+    }
+    final String name = RecordingFileName.renamed(current.audioFileName, title);
+    if (name == current.audioFileName) {
+      await database
+          .into(database.recordings)
+          .insertOnConflictUpdate(_row(current));
+      return current;
+    }
+    final File source = File(p.join(folder.path, current.audioFileName));
+    if (await FileSystemEntity.type(source.path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      throw const FormatException(
+        'У записи нет готового аудиофайла для переименования.',
+      );
+    }
+    final File destination = File(p.join(folder.path, name));
+    if (await FileSystemEntity.type(destination.path, followLinks: false) !=
+            FileSystemEntityType.notFound &&
+        !await FileSystemEntity.identical(source.path, destination.path)) {
+      throw const FormatException(
+        'Файл с таким именем уже существует в каталоге записи.',
+      );
+    }
+    final AudioRecording updated = current.withFileName(name);
+    final File oldText = _textFile(folder, current);
+    final File newText = _textFile(folder, updated);
+    if (await newText.exists() &&
+        oldText.path != newText.path &&
+        (!await oldText.exists() ||
+            !await FileSystemEntity.identical(oldText.path, newText.path))) {
+      throw const FormatException(
+        'Файл расшифровки с таким именем уже существует.',
+      );
+    }
+    final File staged = File(p.join(folder.path, _renameManifest));
+    final File temporary = File('${staged.path}.tmp');
+    await temporary.writeAsString(jsonEncode(updated.toMap()), flush: true);
+    await temporary.rename(staged.path);
+    await _finishRename(folder);
+    await database
+        .into(database.recordings)
+        .insertOnConflictUpdate(_row(updated));
+    return updated;
+  });
 
   Future<void> _finishRename(Directory folder) async {
     final File staged = File(p.join(folder.path, _renameManifest));
@@ -145,6 +181,7 @@ class RecordingsRepository {
       return;
     }
     final AudioRecording current = await _read(folder);
+    await _finishTranscript(folder, current);
     if (await FileSystemEntity.type(staged.path, followLinks: false) !=
         FileSystemEntityType.file) {
       throw const FormatException('Сведения о переименовании повреждены.');
@@ -191,6 +228,7 @@ class RecordingsRepository {
         'Аудиофайл переименования не найден. Манифест сохранён.',
       );
     }
+    await _renameTranscript(folder, current, updated);
     await staged.rename(p.join(folder.path, _manifestName));
   }
 
@@ -259,7 +297,9 @@ class RecordingsRepository {
     final List<RecordingsCompanion> records = [];
     for (final Directory folder in folders) {
       await _finishRename(folder);
-      records.add(_row(await _read(folder)));
+      final AudioRecording item = await _read(folder);
+      await _finishTranscript(folder, item);
+      records.add(_row(item));
     }
     if (records.isNotEmpty) {
       await database.batch(
@@ -289,4 +329,201 @@ class RecordingsRepository {
 
   String audioPath(AudioRecording item) =>
       p.join(store.paths.files.path, _libraryName, item.id, item.audioFileName);
+
+  File _textFile(Directory folder, AudioRecording item) =>
+      File(p.join(folder.path, '${item.title}.txt'));
+
+  Future<({String path, String sha256})> transcriptionSource(
+    AudioRecording item,
+  ) => store.withData((database, files) async {
+    final Directory folder = _folder(files, item.id);
+    final AudioRecording saved = await _read(folder);
+    final String path = p.join(folder.path, saved.audioFileName);
+    return (path: path, sha256: await _digest(path));
+  });
+
+  static Future<String> _digest(String path) => Isolate.run(() async {
+    if (await FileSystemEntity.type(path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      throw const FormatException(
+        'Аудиофайл записи отсутствует или заменён другим объектом.',
+      );
+    }
+    return (await crypto.sha256.bind(File(path).openRead()).first).toString();
+  });
+
+  Future<RecordingTranscript?> transcript(AudioRecording item) =>
+      store.withData((database, files) async {
+        final Directory folder = _folder(files, item.id);
+        final AudioRecording saved = await _read(folder);
+        await _finishTranscript(folder, saved);
+        final File manifest = File(p.join(folder.path, _transcriptManifest));
+        if (!await manifest.exists()) return null;
+        final RecordingTranscript result = await _readTranscript(
+          manifest,
+          item.id,
+        );
+        if (result.audioSha256 !=
+            await _digest(p.join(folder.path, saved.audioFileName))) {
+          return null;
+        }
+        if (result.hasSpeech) {
+          final FileSystemEntityType type = await FileSystemEntity.type(
+            _textFile(folder, saved).path,
+            followLinks: false,
+          );
+          if (type == FileSystemEntityType.notFound) {
+            await _writeText(folder, saved, result.text);
+          } else if (type != FileSystemEntityType.file) {
+            throw const FormatException(
+              'Файл расшифровки заменён другим объектом.',
+            );
+          }
+        }
+        return result;
+      });
+
+  Future<void> saveTranscript(RecordingTranscript result) => store.withData((
+    database,
+    files,
+  ) async {
+    final String encoded = result.encode();
+    final Directory folder = _folder(files, result.recordingId);
+    final AudioRecording item = await _read(folder);
+    if (result.audioSha256 !=
+        await _digest(p.join(folder.path, item.audioFileName))) {
+      throw const FormatException(
+        'Аудиофайл изменился во время распознавания. Повторите попытку.',
+      );
+    }
+    final File manifest = File(p.join(folder.path, _transcriptManifest));
+    final FileSystemEntityType manifestType = await FileSystemEntity.type(
+      manifest.path,
+      followLinks: false,
+    );
+    if (manifestType != FileSystemEntityType.notFound) {
+      await _readTranscript(manifest, item.id);
+    }
+    final FileSystemEntityType textType = await FileSystemEntity.type(
+      _textFile(folder, item).path,
+      followLinks: false,
+    );
+    if (textType != FileSystemEntityType.notFound &&
+        textType != FileSystemEntityType.file) {
+      throw const FormatException('Файл расшифровки заменён другим объектом.');
+    }
+    if (textType != FileSystemEntityType.notFound &&
+        manifestType == FileSystemEntityType.notFound) {
+      throw const FormatException(
+        'Рядом с записью уже существует текстовый файл. Переименуйте его перед сохранением расшифровки.',
+      );
+    }
+    final File pending = File(p.join(folder.path, _pendingTranscript));
+    final File temporary = File('${pending.path}.tmp');
+    await temporary.writeAsString(encoded, flush: true);
+    await temporary.rename(pending.path);
+    await _finishTranscript(folder, item);
+  });
+
+  Future<String> transcriptPath(AudioRecording item) =>
+      store.withData((database, files) async {
+        final Directory folder = _folder(files, item.id);
+        return _textFile(folder, await _read(folder)).path;
+      });
+
+  Future<RecordingTranscript> _readTranscript(File manifest, String id) async {
+    if (await FileSystemEntity.type(manifest.path, followLinks: false) !=
+            FileSystemEntityType.file ||
+        await manifest.length() > RecordingTranscript.maximumBytes) {
+      throw const FormatException('Недопустимый файл сведений о расшифровке.');
+    }
+    final RecordingTranscript result = RecordingTranscript.decode(
+      await manifest.readAsString(),
+    );
+    if (result.recordingId != id) {
+      throw const FormatException('Расшифровка относится к другой записи.');
+    }
+    return result;
+  }
+
+  Future<void> _writeText(
+    Directory folder,
+    AudioRecording item,
+    String text,
+  ) async {
+    final File destination = _textFile(folder, item);
+    final FileSystemEntityType type = await FileSystemEntity.type(
+      destination.path,
+      followLinks: false,
+    );
+    if (type != FileSystemEntityType.notFound &&
+        type != FileSystemEntityType.file) {
+      throw const FormatException('Файл расшифровки заменён другим объектом.');
+    }
+    final File temporary = File(p.join(folder.path, '.transcript-text.tmp'));
+    await temporary.writeAsString(
+      text.trim().isEmpty ? '' : '${text.trim()}\n',
+      flush: true,
+    );
+    await temporary.rename(destination.path);
+  }
+
+  Future<void> _finishTranscript(Directory folder, AudioRecording item) async {
+    final File pending = File(p.join(folder.path, _pendingTranscript));
+    if (!await pending.exists()) return;
+    final RecordingTranscript result = await _readTranscript(pending, item.id);
+    if (result.hasSpeech) {
+      await _writeText(folder, item, result.text);
+    } else {
+      final File text = _textFile(folder, item);
+      final FileSystemEntityType type = await FileSystemEntity.type(
+        text.path,
+        followLinks: false,
+      );
+      if (type == FileSystemEntityType.file) {
+        await text.delete();
+      } else if (type != FileSystemEntityType.notFound) {
+        throw const FormatException(
+          'Файл расшифровки заменён другим объектом.',
+        );
+      }
+    }
+    await pending.rename(p.join(folder.path, _transcriptManifest));
+  }
+
+  Future<void> _renameTranscript(
+    Directory folder,
+    AudioRecording current,
+    AudioRecording updated,
+  ) async {
+    final File manifest = File(p.join(folder.path, _transcriptManifest));
+    if (!await manifest.exists()) return;
+    await _readTranscript(manifest, current.id);
+    final File source = _textFile(folder, current);
+    final File target = _textFile(folder, updated);
+    if (source.path == target.path) return;
+    final File temporary = File(p.join(folder.path, _temporaryTranscript));
+    if (await temporary.exists()) {
+      if (await FileSystemEntity.type(temporary.path, followLinks: false) !=
+              FileSystemEntityType.file ||
+          await FileSystemEntity.type(target.path, followLinks: false) !=
+              FileSystemEntityType.notFound) {
+        throw const FormatException(
+          'Невозможно безопасно завершить переименование расшифровки.',
+        );
+      }
+      await temporary.rename(target.path);
+    } else if (await source.exists()) {
+      if (await FileSystemEntity.type(source.path, followLinks: false) !=
+              FileSystemEntityType.file ||
+          (await target.exists() &&
+              !await FileSystemEntity.identical(source.path, target.path))) {
+        throw const FormatException(
+          'Невозможно безопасно переименовать расшифровку.',
+        );
+      }
+      await source.rename(temporary.path);
+      await temporary.rename(target.path);
+    }
+  }
 }

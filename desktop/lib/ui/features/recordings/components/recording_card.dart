@@ -4,10 +4,12 @@ import 'package:veles_desktop/ui/core/theme/veles_metrics.dart';
 import 'package:veles_desktop/ui/features/recordings/components/audio_time.dart';
 import 'package:veles_desktop/ui/features/recordings/components/playback_toolbar.dart';
 import 'package:veles_desktop/ui/features/recordings/components/recording_actions.dart';
+import 'package:veles_desktop/ui/features/recordings/components/transcription_button.dart';
 import 'package:veles_desktop/ui/features/recordings/components/waveform_seek_bar.dart';
 import 'package:veles_desktop/ui/features/recordings/playback/playback_controller.dart';
 import 'package:veles_desktop/ui/features/recordings/playback/waveform_controller.dart';
 import 'package:veles_desktop/ui/features/recordings/recording_date.dart';
+import 'package:veles_desktop/ui/features/recordings/transcription_controller.dart';
 
 class RecordingCard extends StatelessWidget {
   const RecordingCard({
@@ -20,6 +22,7 @@ class RecordingCard extends StatelessWidget {
     this.onRename,
     this.onDelete,
     this.actionsEnabled = true,
+    this.transcription,
     super.key,
   });
   final AudioRecording recording;
@@ -31,6 +34,7 @@ class RecordingCard extends StatelessWidget {
   final Future<void> Function(String)? onRename;
   final Future<void> Function()? onDelete;
   final bool actionsEnabled;
+  final TranscriptionController? transcription;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -150,6 +154,15 @@ class RecordingCard extends StatelessWidget {
                                 ),
                                 SizedBox(height: metrics.itemGap / 2),
                                 PlaybackToolbar(controller: playback),
+                                if (transcription
+                                    case final TranscriptionController
+                                        controller) ...[
+                                  SizedBox(height: metrics.itemGap),
+                                  TranscriptionButton(
+                                    recording: recording,
+                                    controller: controller,
+                                  ),
+                                ],
                                 if (waveform.loading)
                                   Text(
                                     'Подготавливаем форму звука…',

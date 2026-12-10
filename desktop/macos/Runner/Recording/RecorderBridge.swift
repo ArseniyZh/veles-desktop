@@ -15,6 +15,7 @@ final class RecorderBridge: NSObject {
   private var sleepObserver: NSObjectProtocol?
   private let playback = AudioPlayback()
   private let waveform = WaveformExtractor()
+  private let transcription = TranscriptionService()
   private var quitting = false
   private(set) var allowsTermination = false
 
@@ -89,12 +90,28 @@ final class RecorderBridge: NSObject {
     case "configure":
       guard let path = arguments["root"] as? String else { throw RecordingError.invalidSession }
       try session.configure(root: URL(fileURLWithPath: path, isDirectory: true))
+      try transcription.configure(
+        root: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(
+          "transcription-work", isDirectory: true))
       waveform.configure(
         cache: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(
           "waveform-cache", isDirectory: true))
       return nil
     case "activate":
       session.activate()
+      return nil
+    case "prepareTranscription":
+      guard let path = arguments["path"] as? String else { throw RecordingError.invalidSession }
+      try await transcription.prepare(audio: URL(fileURLWithPath: path))
+      return nil
+    case "transcribeRecording":
+      return try await transcription.transcribe()
+    case "cleanupTranscription":
+      try await transcription.cleanup()
+      return nil
+    case "revealTranscript":
+      guard let path = arguments["path"] as? String else { throw RecordingError.invalidSession }
+      try transcription.reveal(path: path)
       return nil
     case "start":
       playback.pause()

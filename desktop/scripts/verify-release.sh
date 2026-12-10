@@ -13,4 +13,4 @@ if [[ "$(plutil -extract distribution raw "$app/Contents/Resources/release-repor
   xcrun stapler validate "$app"
   spctl --assess --type execute --verbose=2 "$app"
 fi
-echo 'Static verification passed. Finder launch and upgrade acceptance are described in docs/release.md. No Desktop/Core interaction is implemented.'
+echo 'Static verification passed. Finder launch and Desktop/Core STT acceptance are described in docs/release.md.'

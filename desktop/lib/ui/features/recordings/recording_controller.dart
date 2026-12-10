@@ -8,6 +8,7 @@ import 'package:veles_desktop/data/services/recording/recording_native.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
 import 'package:veles_desktop/ui/features/recordings/playback/playback_controller.dart';
 import 'package:veles_desktop/ui/features/recordings/playback/waveform_controller.dart';
+import 'package:veles_desktop/ui/features/recordings/transcription_controller.dart';
 
 class RecordingController extends ChangeNotifier {
   static const Duration _pollInterval = Duration(milliseconds: 250);
@@ -17,9 +18,15 @@ class RecordingController extends ChangeNotifier {
   }) {
     playback = PlaybackController(audioPath: repository.audioPath);
     waveform = WaveformController(audioPath: repository.audioPath);
+    transcription = TranscriptionController(
+      repository,
+      canStart: () => initialized && !busy && !_closing && !_disposed,
+    );
+    transcription.addListener(_notifyState);
   }
   late final PlaybackController playback;
   late final WaveformController waveform;
+  late final TranscriptionController transcription;
   final ValueNotifier<RecordingSnapshot> capture =
       ValueNotifier<RecordingSnapshot>(const RecordingSnapshot());
   final RecordingsRepository repository;
@@ -146,7 +153,7 @@ class RecordingController extends ChangeNotifier {
     }
     final Future<void> preparation = playback.select(item);
     final Future<void> analysis = waveform.load(item);
-    await Future.wait([preparation, analysis]);
+    await Future.wait([preparation, analysis, transcription.load(item)]);
   }
 
   Future<void> togglePlayer(AudioRecording item) async {
@@ -161,6 +168,9 @@ class RecordingController extends ChangeNotifier {
   }
 
   Future<void> rename(AudioRecording item, String title) => _perform(() async {
+    if (transcription.activeId == item.id) {
+      throw StateError('Дождитесь завершения расшифровки этой записи.');
+    }
     final bool restore = playback.expanded && playback.selected?.id == item.id;
     final int position = playback.positionMs.round();
     final bool resume = playback.playing;
@@ -181,10 +191,14 @@ class RecordingController extends ChangeNotifier {
   });
 
   Future<void> delete(AudioRecording item) => _perform(() async {
+    if (transcription.activeId == item.id) {
+      throw StateError('Дождитесь завершения расшифровки этой записи.');
+    }
     await playback.release(item.id);
     await waveform.forget(item.id);
     try {
       await repository.delete(item);
+      await transcription.forget(item.id);
     } finally {
       recordings = await repository.list();
     }
@@ -215,6 +229,7 @@ class RecordingController extends ChangeNotifier {
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
     try {
+      await transcription.close();
       await playback.pause();
       await waveform.cancel();
       await native.stop();
@@ -224,6 +239,7 @@ class RecordingController extends ChangeNotifier {
       await native.finishQuit();
     } catch (failure) {
       _closing = false;
+      transcription.resume();
       error = _failureMessage(failure);
       _notifyState();
       _timer = Timer.periodic(_pollInterval, (_) => unawaited(_poll()));
@@ -248,6 +264,8 @@ class RecordingController extends ChangeNotifier {
     _timer?.cancel();
     playback.dispose();
     waveform.dispose();
+    transcription.removeListener(_notifyState);
+    transcription.dispose();
     capture.dispose();
     super.dispose();
   }

@@ -58,4 +58,6 @@ VELES_CORE_BUNDLE="$(cd tmp/bundle/VelesCore.app/Contents/MacOS && pwd -P)/veles
 одним Git SHA, helper встраивается в Desktop, приложение подписывается и проверяется.
 Подробности — в [общей инструкции сборки](../../docs/release.md).
 Сборка подготавливает модели во внешнем кеше, но не копирует веса в helper.
-Автозапуск Core из Desktop пока не подключён.
+Desktop запускает встроенный CLI по запросу расшифровки записи. Его sandbox,
+подготовка аудио, хранение результата и проверки описаны в
+[контракте Desktop](../../desktop/docs/transcription.md).

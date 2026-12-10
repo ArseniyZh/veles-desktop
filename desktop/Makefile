@@ -28,6 +28,7 @@ test:
 	flutter test
 
 native-test:
+	bash scripts/test-native-transcription.sh
 	bash scripts/test-native-audio.sh
 	bash scripts/test-native-player.sh
 	bash scripts/test-native-menu.sh

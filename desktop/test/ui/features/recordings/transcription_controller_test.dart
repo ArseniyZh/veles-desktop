@@ -1,0 +1,306 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:veles_desktop/app/veles_app.dart';
+import 'package:veles_desktop/data/models/audio_recording.dart';
+import 'package:veles_desktop/data/models/recording_transcript.dart';
+import 'package:veles_desktop/data/repositories/recordings_repository.dart';
+import 'package:veles_desktop/data/services/recording/transcription_native.dart';
+import 'package:veles_desktop/data/services/storage/data_paths.dart';
+import 'package:veles_desktop/data/services/storage/local_data_store.dart';
+import 'package:veles_desktop/ui/features/recordings/components/transcription_button.dart';
+import 'package:veles_desktop/ui/features/recordings/transcription_controller.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final AudioRecording item = AudioRecording(
+    id: 'a2222222-2222-4222-8222-222222222222',
+    createdAt: DateTime.utc(2026),
+    durationMs: 2000,
+    status: RecordingStatus.ready,
+    microphoneName: 'Mic',
+  );
+  late Directory root;
+  late LocalDataStore store;
+  late _Repository repository;
+  late _Native native;
+  late TranscriptionController controller;
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp(
+      'veles-transcription-controller-',
+    );
+    store = await LocalDataStore.open(
+      paths: DataPaths(root),
+      appVersion: 'test',
+    );
+    repository = _Repository(store);
+    native = _Native();
+    controller = TranscriptionController(repository, native: native);
+  });
+  tearDown(() async {
+    await controller.close();
+    controller.dispose();
+    await store.close();
+    await root.delete(recursive: true);
+  });
+
+  test(
+    'generates once and reveals the saved transcript on every later request',
+    () async {
+      await controller.request(item);
+      expect(controller.result(item.id)?.text, 'Готовая расшифровка');
+      expect(controller.error(item.id), isNull);
+      expect(native.preparations, 1);
+      expect(native.runs, 1);
+      expect(native.paths, ['/recording/Без названия.txt']);
+      await controller.request(item);
+      expect(native.runs, 1);
+      expect(native.paths, hasLength(2));
+      expect(controller.busy, isFalse);
+    },
+  );
+
+  test('blocks duplicate work and cancels Core before closing', () async {
+    native.gate = Completer<String>();
+    final Future<void> work = controller.request(item);
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.phase, TranscriptionPhase.recognizing);
+    await controller.request(item);
+    expect(native.runs, 1);
+    await controller.close();
+    await work;
+    expect(controller.busy, isFalse);
+    expect(repository.saved, isNull);
+    expect(native.paths, isEmpty);
+    expect(controller.error(item.id), isNull);
+  });
+
+  test(
+    'failure is retryable and silence is remembered without opening Finder',
+    () async {
+      native.failure = PlatformException(
+        code: 'core',
+        message: 'Модель недоступна',
+      );
+      await controller.request(item);
+      expect(controller.error(item.id), 'Модель недоступна');
+      expect(repository.saved, isNull);
+      native.failure = null;
+      native.text = ' \n';
+      await controller.request(item);
+      expect(controller.error(item.id), isNull);
+      expect(controller.result(item.id)?.hasSpeech, isFalse);
+      expect(native.paths, isEmpty);
+      await controller.request(item);
+      expect(native.runs, 2);
+    },
+  );
+
+  test(
+    'checks source changes again before showing an existing result',
+    () async {
+      await controller.request(item);
+      repository.saved = null;
+      await controller.request(item);
+      expect(native.runs, 2);
+    },
+  );
+
+  test('cleanup failure preserves the original transcription error', () async {
+    native.failure = PlatformException(
+      code: 'core',
+      message: 'Модель недоступна',
+    );
+    native.cleanupFailure = PlatformException(
+      code: 'cleanup',
+      message: 'Нет доступа к временному каталогу',
+    );
+    await controller.request(item);
+    expect(controller.error(item.id), contains('Модель недоступна'));
+    expect(
+      controller.error(item.id),
+      contains('Нет доступа к временному каталогу'),
+    );
+    native.cleanupFailure = null;
+  });
+
+  test(
+    'prepares the canonical source path instead of a stale recording name',
+    () async {
+      repository.sourcePath = '/recording/Переименовано.wav';
+      await controller.request(item);
+      expect(native.preparedPaths, ['/recording/Переименовано.wav']);
+    },
+  );
+
+  test('does not start while the recording library is being changed', () async {
+    await controller.close();
+    controller.dispose();
+    bool allowed = false;
+    controller = TranscriptionController(
+      repository,
+      native: native,
+      canStart: () => allowed,
+    );
+    await controller.request(item);
+    expect(repository.reads, 0);
+    expect(native.preparations, 0);
+    allowed = true;
+    await controller.request(item);
+    expect(native.preparations, 1);
+  });
+
+  test('reopening refreshes a previously empty transcript', () async {
+    repository.saved = RecordingTranscript(
+      recordingId: item.id,
+      audioSha256: 'a'.padLeft(64, 'a'),
+      text: '',
+    );
+    await controller.load(item);
+    repository.saved = RecordingTranscript(
+      recordingId: item.id,
+      audioSha256: 'a'.padLeft(64, 'a'),
+      text: 'Обновлённый результат',
+    );
+    await controller.load(item);
+    expect(controller.result(item.id)?.text, 'Обновлённый результат');
+  });
+
+  test('forget waits for an in-flight metadata read', () async {
+    repository.readGate = Completer<RecordingTranscript?>();
+    final Future<void> reading = controller.load(item);
+    final Future<void> forgotten = Future<void>.sync(
+      () => controller.forget(item.id),
+    );
+    repository.readGate!.complete(
+      RecordingTranscript(
+        recordingId: item.id,
+        audioSha256: 'a'.padLeft(64, 'a'),
+        text: 'Результат',
+      ),
+    );
+    await reading;
+    await forgotten;
+    expect(controller.result(item.id), isNull);
+  });
+
+  test(
+    'close requested by a listener does not start storage or Core work',
+    () async {
+      Future<void>? closing;
+      controller.addListener(() {
+        if (controller.busy) closing ??= controller.close();
+      });
+      await controller.request(item);
+      await closing;
+      expect(repository.reads, 0);
+      expect(native.preparations, 0);
+      expect(controller.busy, isFalse);
+    },
+  );
+
+  testWidgets('button shows progress and result, and fits doubled text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    native.gate = Completer<String>();
+    await tester.pumpWidget(
+      VelesApp(
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(2)),
+            child: TranscriptionButton(recording: item, controller: controller),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Получить расшифровку'), findsOneWidget);
+    await tester.tap(find.text('Получить расшифровку'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Расшифровываем…'), findsOneWidget);
+    expect(
+      tester.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed,
+      isNull,
+    );
+    native.gate!.complete('Готовый результат');
+    await tester.pumpAndSettle();
+    expect(find.text('Показать расшифровку'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() async {
+      await controller.close();
+      await store.close();
+    });
+  });
+}
+
+class _Repository extends RecordingsRepository {
+  _Repository(super.store);
+  RecordingTranscript? saved;
+  Completer<RecordingTranscript?>? readGate;
+  int reads = 0;
+  String sourcePath = '/recording/Без названия.wav';
+  @override
+  Future<RecordingTranscript?> transcript(AudioRecording item) async {
+    reads++;
+    return readGate?.future ?? Future<RecordingTranscript?>.value(saved);
+  }
+
+  @override
+  Future<({String path, String sha256})> transcriptionSource(
+    AudioRecording item,
+  ) async => (path: sourcePath, sha256: 'a'.padLeft(64, 'a'));
+  @override
+  Future<void> saveTranscript(RecordingTranscript result) async {
+    saved = result;
+  }
+
+  @override
+  String audioPath(AudioRecording item) => '/recording/Без названия.wav';
+  @override
+  Future<String> transcriptPath(AudioRecording item) async =>
+      '/recording/Без названия.txt';
+}
+
+class _Native extends TranscriptionNative {
+  int preparations = 0;
+  int runs = 0;
+  String text = 'Готовая расшифровка';
+  PlatformException? failure;
+  PlatformException? cleanupFailure;
+  Completer<String>? gate;
+  final List<String> paths = [];
+  final List<String> preparedPaths = [];
+  @override
+  Future<void> prepare(String path) async {
+    preparations++;
+    preparedPaths.add(path);
+  }
+
+  @override
+  Future<String> transcribe() async {
+    runs++;
+    if (failure case final PlatformException error) throw error;
+    return gate?.future ?? Future<String>.value(text);
+  }
+
+  @override
+  Future<void> cleanup() async {
+    if (cleanupFailure case final PlatformException error) throw error;
+    if (gate != null && !gate!.isCompleted) {
+      gate!.completeError(PlatformException(code: 'cancelled'));
+    }
+  }
+
+  @override
+  Future<void> reveal(String path) async {
+    paths.add(path);
+  }
+}

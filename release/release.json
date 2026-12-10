@@ -1,0 +1,10 @@
+{
+  "format_version": 2,
+  "platform": "macos",
+  "architecture": "arm64",
+  "minimum_macos": "14.0",
+  "protocol_version": 1,
+  "weights_included": false,
+  "engines": ["gigaam-onnx"],
+  "core_version": "0.1.0"
+}

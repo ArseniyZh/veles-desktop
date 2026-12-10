@@ -1,0 +1,23 @@
+# Правила компонентов находятся в core/.gitignore и desktop/.gitignore.
+
+# Локальные настройки в корне монорепозитория
+/.DS_Store
+/.idea/
+/.vscode/
+/.serena/
+/*.iml
+/.env
+/.env.*
+/*.log
+
+# Общие артефакты сборки и локальные данные
+/build/
+/dist/
+/tmp/
+/models/
+/runtime/
+/logs/
+
+# Локальная синхронизация с homeserver
+/mutagen.yml
+/mutagen.yml.lock

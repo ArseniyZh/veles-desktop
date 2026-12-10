@@ -18,6 +18,14 @@ class TranscriptionButton extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
     builder: (BuildContext context, Widget? child) {
+      final ThemeData theme = Theme.of(context);
+      final VelesMetrics metrics = VelesMetrics.of(context);
+      final ButtonStyle buttonStyle = OutlinedButton.styleFrom(
+        padding: EdgeInsets.all(metrics.controlPaddingVertical),
+        minimumSize: Size.zero,
+        textStyle: theme.textTheme.bodySmall,
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ).merge(OutlinedButtonTheme.of(context).style);
       final RecordingTranscript? result = controller.result(recording.id);
       final bool processing = controller.activeId == recording.id;
       final bool loading = controller.loading(recording.id);
@@ -38,24 +46,27 @@ class TranscriptionButton extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          VelesButton(
-            label: label,
-            variant: VelesButtonVariant.secondary,
-            isLoading: processing || loading,
-            icon: Icons.description_outlined,
-            onPressed:
-                controller.canRequest &&
-                    !loading &&
-                    (result == null || result.hasSpeech)
-                ? () => controller.request(recording)
-                : null,
+          OutlinedButtonTheme(
+            data: OutlinedButtonThemeData(style: buttonStyle),
+            child: VelesButton(
+              label: label,
+              variant: VelesButtonVariant.secondary,
+              isLoading: processing || loading,
+              onPressed:
+                  controller.canRequest &&
+                      !loading &&
+                      (result == null || result.hasSpeech)
+                  ? () => controller.request(recording)
+                  : null,
+            ),
           ),
           if (controller.error(recording.id) case final String error) ...[
-            SizedBox(height: VelesMetrics.of(context).itemGap),
+            SizedBox(height: metrics.itemGap),
             Text(
               error,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: Theme.of(context).colorScheme.error),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
             ),
           ],
         ],

@@ -1,9 +1,11 @@
+import AppKit
 import CoreGraphics
 import Foundation
 
 struct WindowObservation: Encodable {
   let processID: Int32
   let windowCount: Int
+  let isRegularApplication: Bool
 }
 
 let minimumApplicationWindowSize = 100.0
@@ -38,7 +40,10 @@ let matching = windows.filter { window in
     && height.doubleValue >= minimumApplicationWindowSize
 }
 
-let observation = WindowObservation(processID: processID, windowCount: matching.count)
+let isRegularApplication =
+  NSRunningApplication(processIdentifier: processID)?.activationPolicy == .regular
+let observation = WindowObservation(
+  processID: processID, windowCount: matching.count, isRegularApplication: isRegularApplication)
 FileHandle.standardOutput.write(try JSONEncoder().encode(observation))
 FileHandle.standardOutput.write(Data("\n".utf8))
-exit(matching.isEmpty ? 1 : 0)
+exit(matching.isEmpty || !isRegularApplication ? 1 : 0)

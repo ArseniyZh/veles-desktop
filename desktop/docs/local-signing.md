@@ -52,7 +52,7 @@ make dev
 
 ```bash
 flutter build macos --debug
-open build/macos/Build/Products/Debug/Veles.app --args --library
+open build/macos/Build/Products/Debug/Veles.app
 ```
 
 `make dev` использует Launch Services (`open`), чтобы ответственным процессом

@@ -75,7 +75,7 @@ launch_requested=true
 # После остановки приложения логи копируются из /tmp в каталог отчёта.
 : > "$temporary_logs/stdout.log"
 : > "$temporary_logs/stderr.log"
-open -n -g -a "$app" --stdout "$temporary_logs/stdout.log" --stderr "$temporary_logs/stderr.log" --args --library
+open -n -g -a "$app" --stdout "$temporary_logs/stdout.log" --stderr "$temporary_logs/stderr.log"
 for ((attempt = 0; attempt < STARTUP_POLLS; attempt++)); do
   process_id="$(application_pid "$executable")"
   if [[ -n "$process_id" ]]; then break; fi
@@ -94,10 +94,10 @@ for ((observation = 0; observation < OBSERVATION_POLLS; observation++)); do
   esac
   sleep "$POLL_INTERVAL_SECONDS"
 done
-[[ "$window_visible" == true ]] || { echo 'Veles did not show a window' >&2; exit 1; }
+[[ "$window_visible" == true ]] || { echo 'Veles did not show a normal window with regular activation policy' >&2; exit 1; }
 if grep -E 'Unhandled Exception|Library not loaded|code signature.*not valid' "$temporary_logs/stderr.log"; then
   echo 'Application startup reported an error' >&2
   exit 1
 fi
 terminate_application || { echo 'Veles did not terminate' >&2; exit 1; }
-echo "Application launch, main window and termination passed: $app"
+echo "Application launch, regular activation, main window and termination passed: $app"

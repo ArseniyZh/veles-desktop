@@ -5,11 +5,14 @@ import FlutterMacOS
 class AppDelegate: FlutterAppDelegate {
   override func applicationDidFinishLaunching(_ notification: Notification) {
     super.applicationDidFinishLaunching(notification)
-    if ProcessInfo.processInfo.arguments.contains("--library") {
-      (mainFlutterWindow as? MainFlutterWindow)?.recorderBridge?.showLibrary()
-    } else {
-      mainFlutterWindow?.orderOut(nil)
-    }
+    (mainFlutterWindow as? MainFlutterWindow)?.recorderBridge?.showLibrary()
+  }
+
+  override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool)
+    -> Bool
+  {
+    (mainFlutterWindow as? MainFlutterWindow)?.recorderBridge?.showLibrary()
+    return false
   }
 
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

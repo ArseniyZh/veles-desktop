@@ -10,6 +10,8 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     contentViewController = controller
     setFrame(windowFrame, display: false)
     minSize = NSSize(width: 420, height: 420)
+    level = .normal
+    collectionBehavior = [.managed, .fullScreenPrimary]
     appearance = NSAppearance(named: .darkAqua)
     RegisterGeneratedPlugins(registry: controller)
     recorderBridge = RecorderBridge(messenger: controller.engine.binaryMessenger, window: self)

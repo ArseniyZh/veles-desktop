@@ -50,7 +50,7 @@ trap 'exit 143' TERM
 : > "$launch_logs/stderr.log"
 # Launch Services делает Veles ответственным за TCC, вместо родительского Terminal.
 launch_requested=true
-open -n -g -a "$app" --stdout "$launch_logs/stdout.log" --stderr "$launch_logs/stderr.log" --args --library
+open -n -g -a "$app" --stdout "$launch_logs/stdout.log" --stderr "$launch_logs/stderr.log"
 service_url=""
 for ((attempt = 0; attempt < VM_SERVICE_STARTUP_POLLS; attempt++)); do
   service_url="$(sed -nE 's#.*The Dart VM service is listening on (http://127\.0\.0\.1:[0-9]+/[^[:space:]]+).*#\1#p' "$launch_logs/stdout.log" | head -1)"

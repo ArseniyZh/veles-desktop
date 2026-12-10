@@ -191,6 +191,7 @@ final class RecorderBridge: NSObject {
 
   func showLibrary() {
     recordingMenu.menu.cancelTracking()
+    if window?.isMiniaturized == true { window?.deminiaturize(nil) }
     window?.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
   }

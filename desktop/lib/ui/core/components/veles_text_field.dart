@@ -50,6 +50,8 @@ class VelesTextField extends StatelessWidget {
         hintText: hint,
         helperText: helperText,
         errorText: errorText,
+        helperMaxLines: 4,
+        errorMaxLines: 4,
         contentPadding: EdgeInsets.symmetric(
           horizontal: metrics.controlPaddingHorizontal,
           vertical: verticalPadding,

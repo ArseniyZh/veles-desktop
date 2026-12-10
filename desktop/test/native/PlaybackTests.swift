@@ -63,7 +63,7 @@ struct PlaybackTests {
             .utf8))
       return
     }
-    let first = root.appendingPathComponent("first.caf")
+    let first = root.appendingPathComponent("first.wav")
     let second = root.appendingPathComponent("second.caf")
     try audio(at: first, level: 0.5, seconds: 3)
     try audio(at: second, level: 0.05, seconds: 3)
@@ -135,6 +135,11 @@ struct PlaybackTests {
       to: cache.appendingPathComponent(id).appendingPathExtension("json"))
     let recovered = try await extractor.extract(id: id, audio: second)
     try require(recovered.peaks == replacement.peaks, "Повреждённый кэш не восстановлен.")
+    try await extractor.forget(id: id)
+    try require(
+      !FileManager.default.fileExists(atPath: cache.appendingPathComponent(id).appendingPathExtension("json").path),
+      "После удаления записи остаётся её кэш waveform.")
+    try await extractor.forget(id: id)
     let longURL = root.appendingPathComponent("hour.caf")
     let longWriter = try AudioTrackWriter(url: longURL)
     try longWriter.finish(at: 3600)

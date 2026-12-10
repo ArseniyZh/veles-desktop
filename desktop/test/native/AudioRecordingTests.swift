@@ -86,6 +86,22 @@ struct AudioRecordingTests {
     try require(abs(duration - 2500) < 30, "Неверная длительность общего файла.")
     let mixed = try AVAudioFile(
       forReading: root.appendingPathComponent(RecordingManifest.mixedFile))
+    let wavURL = root.appendingPathComponent(RecordingManifest.mixedFile)
+    let wav = try Data(contentsOf: wavURL)
+    try require(
+      String(data: wav.prefix(4), encoding: .ascii) == "RIFF"
+        && String(data: wav[8..<12], encoding: .ascii) == "WAVE"
+        && mixed.fileFormat.streamDescription.pointee.mFormatID == kAudioFormatLinearPCM
+        && mixed.fileFormat.streamDescription.pointee.mBitsPerChannel == 16
+        && mixed.fileFormat.sampleRate == 48_000 && mixed.fileFormat.channelCount == 1,
+      "Итоговый файл не является PCM WAV 16 бит, моно, 48 кГц.")
+    let cancelled = Task { try await RecordingMixer.mix(directory: root) }
+    cancelled.cancel()
+    do {
+      _ = try await cancelled.value
+      throw RecordingError.audio("Отменённое сведение завершилось успешно.")
+    } catch is CancellationError {}
+    try require(try Data(contentsOf: wavURL) == wav, "Отмена повредила готовый WAV.")
     guard
       let sound = AVAudioPCMBuffer(
         pcmFormat: mixed.processingFormat, frameCapacity: AVAudioFrameCount(mixed.length)),
@@ -135,6 +151,9 @@ struct AudioRecordingTests {
     let session = RecordingSession()
     try session.configure(root: working)
     let restored = try await session.recover(id: id)
+    try require(
+      restored.audioFileName == RecordingManifest.mixedFile,
+      "Восстановленная запись потеряла имя WAV-файла.")
     try require(
       restored.status == .interrupted && restored.durationMs == 2500,
       "Незавершённый сеанс не восстановлен с предупреждением.")

@@ -150,7 +150,7 @@ class RecordingController extends ChangeNotifier {
   }
 
   Future<void> togglePlayer(AudioRecording item) async {
-    if (_disposed || _closing) {
+    if (_disposed || _closing || busy) {
       return;
     }
     if (playback.expanded && playback.selected?.id == item.id) {
@@ -159,6 +159,36 @@ class RecordingController extends ChangeNotifier {
       await select(item);
     }
   }
+
+  Future<void> rename(AudioRecording item, String title) => _perform(() async {
+    final bool restore = playback.expanded && playback.selected?.id == item.id;
+    final int position = playback.positionMs.round();
+    final bool resume = playback.playing;
+    await playback.release(item.id);
+    await waveform.clear(item.id);
+    try {
+      final AudioRecording updated = await repository.rename(item, title);
+      if (restore && playback.selected == null) {
+        await select(updated);
+        await playback.seek(position.toDouble());
+        if (resume && !playback.blocked && playback.error == null) {
+          await playback.toggle();
+        }
+      }
+    } finally {
+      recordings = await repository.list();
+    }
+  });
+
+  Future<void> delete(AudioRecording item) => _perform(() async {
+    await playback.release(item.id);
+    await waveform.forget(item.id);
+    try {
+      await repository.delete(item);
+    } finally {
+      recordings = await repository.list();
+    }
+  });
 
   Future<void> _perform(Future<void> Function() operation) async {
     if (busy || _closing || _disposed) {

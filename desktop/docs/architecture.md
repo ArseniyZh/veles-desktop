@@ -22,7 +22,7 @@ Flutter-код интерфейса не обращается напрямую �
 | `lib/main.dart` | Открытие LocalDataStore, сборка репозитория и контроллера, обработка ошибки запуска |
 | `lib/app/veles_app.dart` | Flutter-оболочка и тема |
 | `lib/data/models/` | Типизированные данные записи, воспроизведения и waveform |
-| `lib/data/repositories/recordings_repository.dart` | Индекс и публикация файлов записей |
+| `lib/data/repositories/recordings_repository.dart` | Публикация, переименование, удаление файлов и восстановление индекса |
 | `lib/data/services/recording/` | Dart-контракты платформенного канала |
 | `lib/data/services/storage/` | SQLite, очередь операций, блокировка, экспорт и восстановление |
 | `lib/ui/features/recordings/` | Контроллеры состояния, библиотека и компоненты проигрывателя |

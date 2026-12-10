@@ -3,6 +3,7 @@ import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/ui/core/theme/veles_metrics.dart';
 import 'package:veles_desktop/ui/features/recordings/components/audio_time.dart';
 import 'package:veles_desktop/ui/features/recordings/components/playback_toolbar.dart';
+import 'package:veles_desktop/ui/features/recordings/components/recording_actions.dart';
 import 'package:veles_desktop/ui/features/recordings/components/waveform_seek_bar.dart';
 import 'package:veles_desktop/ui/features/recordings/playback/playback_controller.dart';
 import 'package:veles_desktop/ui/features/recordings/playback/waveform_controller.dart';
@@ -16,6 +17,9 @@ class RecordingCard extends StatelessWidget {
     required this.onSelect,
     this.firstInDay = true,
     this.lastInDay = true,
+    this.onRename,
+    this.onDelete,
+    this.actionsEnabled = true,
     super.key,
   });
   final AudioRecording recording;
@@ -24,6 +28,9 @@ class RecordingCard extends StatelessWidget {
   final VoidCallback onSelect;
   final bool firstInDay;
   final bool lastInDay;
+  final Future<void> Function(String)? onRename;
+  final Future<void> Function()? onDelete;
+  final bool actionsEnabled;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -73,9 +80,28 @@ class RecordingCard extends StatelessWidget {
                           ),
                           SizedBox(width: metrics.itemGap),
                           Expanded(
-                            child: Text(
-                              RecordingDate.title(recording.createdAt),
-                              style: Theme.of(context).textTheme.titleSmall,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Tooltip(
+                                  message: recording.title,
+                                  child: Text(
+                                    recording.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall,
+                                  ),
+                                ),
+                                Text(
+                                  RecordingDate.title(recording.createdAt),
+                                  style: Theme.of(context).textTheme.labelMedium
+                                      ?.copyWith(
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                ),
+                              ],
                             ),
                           ),
                           SizedBox(width: metrics.itemGap),
@@ -88,6 +114,15 @@ class RecordingCard extends StatelessWidget {
                                   ],
                                 ),
                           ),
+                          if (onRename != null && onDelete != null) ...[
+                            SizedBox(width: metrics.itemGap),
+                            RecordingActions(
+                              recording: recording,
+                              onRename: onRename!,
+                              onDelete: onDelete!,
+                              enabled: actionsEnabled,
+                            ),
+                          ],
                         ],
                       ),
                     ),

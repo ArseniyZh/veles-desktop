@@ -73,6 +73,22 @@ class WaveformController extends ChangeNotifier {
     await native.cancel();
   }
 
+  Future<void> clear(String id) async {
+    if (_disposed || recordingId != id) return;
+    _generation++;
+    recordingId = null;
+    data = null;
+    error = null;
+    loading = false;
+    notifyListeners();
+    await native.cancel();
+  }
+
+  Future<void> forget(String id) async {
+    await clear(id);
+    await native.forget(id);
+  }
+
   @override
   void dispose() {
     _disposed = true;

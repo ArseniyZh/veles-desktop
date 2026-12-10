@@ -48,6 +48,7 @@ final class RecordingSession {
       do {
         let mix = try await RecordingMixer.mix(directory: folder)
         item.durationMs = mix.durationMs
+        item.audioFileName = RecordingManifest.mixedFile
         item.status = .interrupted
         item.warning = ["Запись восстановлена после незавершённого сеанса.", mix.warning]
           .compactMap { $0 }.joined(separator: " ")
@@ -71,7 +72,8 @@ final class RecordingSession {
     var item = RecordingManifest(
       id: folder.lastPathComponent,
       createdAt: ISO8601DateFormatter().string(from: Date()), durationMs: 0,
-      status: .recording, microphoneName: "Микрофон")
+      status: .recording, microphoneName: "Микрофон",
+      audioFileName: RecordingManifest.mixedFile)
     do {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       directory = folder

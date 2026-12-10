@@ -3,6 +3,7 @@ import 'dart:isolate';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
+import 'package:veles_desktop/data/models/recording_file_name.dart';
 import 'package:veles_desktop/data/services/storage/database_migrations.dart';
 import 'package:veles_desktop/data/services/storage/recordings.dart';
 
@@ -14,7 +15,7 @@ class AppDatabase extends _$AppDatabase {
 
   AppDatabase.open(File file) : super(NativeDatabase.createInBackground(file));
 
-  static const currentVersion = 2;
+  static const currentVersion = 3;
   static const applicationId = 0x56454c45;
 
   @override
@@ -29,6 +30,12 @@ class AppDatabase extends _$AppDatabase {
     onUpgrade: (Migrator migrator, int from, int to) => transaction(
       () => applyDatabaseMigrations(migrator, from, to, {
         2: (Migrator step) => step.createTable(recordings),
+        3: (Migrator step) async {
+          // Из v1 таблица создаётся уже по текущей схеме на предыдущем шаге.
+          if (from >= 2) {
+            await step.addColumn(recordings, recordings.audioFileName);
+          }
+        },
       }),
     ),
     beforeOpen: (OpeningDetails details) async {

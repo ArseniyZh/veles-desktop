@@ -111,7 +111,7 @@ void main() {
       final _MigrationFixture upgraded = _MigrationFixture(file);
       await upgraded.initialize();
       await upgraded.close();
-      final AppDatabase older = AppDatabase(NativeDatabase(file));
+      final AppDatabase older = _MissingMigration(file);
       try {
         await expectLater(older.initialize(), throwsA(isA<StorageException>()));
       } finally {

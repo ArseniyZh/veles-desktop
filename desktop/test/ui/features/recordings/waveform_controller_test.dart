@@ -11,12 +11,18 @@ import 'package:veles_desktop/ui/features/recordings/playback/waveform_controlle
 class _WaveformNative extends WaveformNative {
   final Map<String, Completer<WaveformData>> pending = {};
   int cancellations = 0;
+  final List<String> forgotten = [];
   @override
   Future<WaveformData> extract(String id, String path) =>
       (pending[id] = Completer<WaveformData>()).future;
   @override
   Future<void> cancel() async {
     cancellations++;
+  }
+
+  @override
+  Future<void> forget(String id) async {
+    forgotten.add(id);
   }
 }
 
@@ -52,6 +58,26 @@ void main() {
     expect(controller.data!.peaks.first, closeTo(0.5, 0.001));
     expect(controller.loading, isFalse);
   });
+
+  test(
+    'deleting a recording discards late waveform results and its cache',
+    () async {
+      final _WaveformNative native = _WaveformNative();
+      final WaveformController controller = WaveformController(
+        audioPath: (_) => '/audio.wav',
+        native: native,
+      );
+      addTearDown(controller.dispose);
+      final Future<void> pending = controller.load(item('a'));
+      await controller.forget('a');
+      native.pending['a']!.complete(data(0.9));
+      await pending;
+      expect(controller.recordingId, isNull);
+      expect(controller.data, isNull);
+      expect(controller.loading, isFalse);
+      expect(native.forgotten, ['a']);
+    },
+  );
 
   test('waveform errors leave playback available and permit retry', () async {
     final List<FlutterErrorDetails> reported = [];

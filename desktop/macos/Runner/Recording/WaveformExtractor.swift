@@ -68,6 +68,22 @@ final class WaveformExtractor {
   func configure(cache: URL) { self.cache = cache }
   func cancel() { cancellation?.cancel() }
 
+  func forget(id: String) async throws {
+    guard UUID(uuidString: id) != nil, let cache else { throw RecordingError.invalidSession }
+    let destination = cache.appendingPathComponent(id).appendingPathExtension("json")
+    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+      // Очередь завершает предшествующий анализ до удаления его кэша.
+      queue.async {
+        do {
+          if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+          }
+          continuation.resume()
+        } catch { continuation.resume(throwing: error) }
+      }
+    }
+  }
+
   func extract(id: String, audio: URL) async throws -> WaveformEnvelope {
     guard UUID(uuidString: id) != nil, let cache else { throw RecordingError.invalidSession }
     cancel()

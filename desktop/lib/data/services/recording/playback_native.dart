@@ -18,6 +18,7 @@ class PlaybackNative {
   );
   Future<PlaybackSnapshot> pause() async =>
       PlaybackSnapshot.decode(await _channel.invokeMethod<Object?>('pause'));
+  Future<void> close() => _channel.invokeMethod<void>('closePlayback');
   Future<PlaybackSnapshot> seek(String id, int positionMs) async =>
       PlaybackSnapshot.decode(
         await _channel.invokeMethod<Object?>('seek', {

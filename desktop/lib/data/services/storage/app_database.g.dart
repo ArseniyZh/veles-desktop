@@ -71,6 +71,18 @@ class $RecordingsTable extends Recordings
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _audioFileNameMeta = const VerificationMeta(
+    'audioFileName',
+  );
+  @override
+  late final GeneratedColumn<String> audioFileName = GeneratedColumn<String>(
+    'audio_file_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(RecordingFileName.legacy),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -79,6 +91,7 @@ class $RecordingsTable extends Recordings
     status,
     microphoneName,
     warning,
+    audioFileName,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -138,6 +151,15 @@ class $RecordingsTable extends Recordings
         warning.isAcceptableOrUnknown(data['warning']!, _warningMeta),
       );
     }
+    if (data.containsKey('audio_file_name')) {
+      context.handle(
+        _audioFileNameMeta,
+        audioFileName.isAcceptableOrUnknown(
+          data['audio_file_name']!,
+          _audioFileNameMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -171,6 +193,10 @@ class $RecordingsTable extends Recordings
         DriftSqlType.string,
         data['${effectivePrefix}warning'],
       ),
+      audioFileName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}audio_file_name'],
+      )!,
     );
   }
 
@@ -187,6 +213,7 @@ class Recording extends DataClass implements Insertable<Recording> {
   final String status;
   final String microphoneName;
   final String? warning;
+  final String audioFileName;
   const Recording({
     required this.id,
     required this.createdAt,
@@ -194,6 +221,7 @@ class Recording extends DataClass implements Insertable<Recording> {
     required this.status,
     required this.microphoneName,
     this.warning,
+    required this.audioFileName,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -206,6 +234,7 @@ class Recording extends DataClass implements Insertable<Recording> {
     if (!nullToAbsent || warning != null) {
       map['warning'] = Variable<String>(warning);
     }
+    map['audio_file_name'] = Variable<String>(audioFileName);
     return map;
   }
 
@@ -219,6 +248,7 @@ class Recording extends DataClass implements Insertable<Recording> {
       warning: warning == null && nullToAbsent
           ? const Value.absent()
           : Value(warning),
+      audioFileName: Value(audioFileName),
     );
   }
 
@@ -234,6 +264,7 @@ class Recording extends DataClass implements Insertable<Recording> {
       status: serializer.fromJson<String>(json['status']),
       microphoneName: serializer.fromJson<String>(json['microphoneName']),
       warning: serializer.fromJson<String?>(json['warning']),
+      audioFileName: serializer.fromJson<String>(json['audioFileName']),
     );
   }
   @override
@@ -246,6 +277,7 @@ class Recording extends DataClass implements Insertable<Recording> {
       'status': serializer.toJson<String>(status),
       'microphoneName': serializer.toJson<String>(microphoneName),
       'warning': serializer.toJson<String?>(warning),
+      'audioFileName': serializer.toJson<String>(audioFileName),
     };
   }
 
@@ -256,6 +288,7 @@ class Recording extends DataClass implements Insertable<Recording> {
     String? status,
     String? microphoneName,
     Value<String?> warning = const Value.absent(),
+    String? audioFileName,
   }) => Recording(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -263,6 +296,7 @@ class Recording extends DataClass implements Insertable<Recording> {
     status: status ?? this.status,
     microphoneName: microphoneName ?? this.microphoneName,
     warning: warning.present ? warning.value : this.warning,
+    audioFileName: audioFileName ?? this.audioFileName,
   );
   Recording copyWithCompanion(RecordingsCompanion data) {
     return Recording(
@@ -276,6 +310,9 @@ class Recording extends DataClass implements Insertable<Recording> {
           ? data.microphoneName.value
           : this.microphoneName,
       warning: data.warning.present ? data.warning.value : this.warning,
+      audioFileName: data.audioFileName.present
+          ? data.audioFileName.value
+          : this.audioFileName,
     );
   }
 
@@ -287,14 +324,22 @@ class Recording extends DataClass implements Insertable<Recording> {
           ..write('durationMs: $durationMs, ')
           ..write('status: $status, ')
           ..write('microphoneName: $microphoneName, ')
-          ..write('warning: $warning')
+          ..write('warning: $warning, ')
+          ..write('audioFileName: $audioFileName')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, createdAt, durationMs, status, microphoneName, warning);
+  int get hashCode => Object.hash(
+    id,
+    createdAt,
+    durationMs,
+    status,
+    microphoneName,
+    warning,
+    audioFileName,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -304,7 +349,8 @@ class Recording extends DataClass implements Insertable<Recording> {
           other.durationMs == this.durationMs &&
           other.status == this.status &&
           other.microphoneName == this.microphoneName &&
-          other.warning == this.warning);
+          other.warning == this.warning &&
+          other.audioFileName == this.audioFileName);
 }
 
 class RecordingsCompanion extends UpdateCompanion<Recording> {
@@ -314,6 +360,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
   final Value<String> status;
   final Value<String> microphoneName;
   final Value<String?> warning;
+  final Value<String> audioFileName;
   final Value<int> rowid;
   const RecordingsCompanion({
     this.id = const Value.absent(),
@@ -322,6 +369,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
     this.status = const Value.absent(),
     this.microphoneName = const Value.absent(),
     this.warning = const Value.absent(),
+    this.audioFileName = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   RecordingsCompanion.insert({
@@ -331,6 +379,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
     required String status,
     required String microphoneName,
     this.warning = const Value.absent(),
+    this.audioFileName = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createdAt = Value(createdAt),
@@ -344,6 +393,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
     Expression<String>? status,
     Expression<String>? microphoneName,
     Expression<String>? warning,
+    Expression<String>? audioFileName,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -353,6 +403,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
       if (status != null) 'status': status,
       if (microphoneName != null) 'microphone_name': microphoneName,
       if (warning != null) 'warning': warning,
+      if (audioFileName != null) 'audio_file_name': audioFileName,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -364,6 +415,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
     Value<String>? status,
     Value<String>? microphoneName,
     Value<String?>? warning,
+    Value<String>? audioFileName,
     Value<int>? rowid,
   }) {
     return RecordingsCompanion(
@@ -373,6 +425,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
       status: status ?? this.status,
       microphoneName: microphoneName ?? this.microphoneName,
       warning: warning ?? this.warning,
+      audioFileName: audioFileName ?? this.audioFileName,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -398,6 +451,9 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
     if (warning.present) {
       map['warning'] = Variable<String>(warning.value);
     }
+    if (audioFileName.present) {
+      map['audio_file_name'] = Variable<String>(audioFileName.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -413,6 +469,7 @@ class RecordingsCompanion extends UpdateCompanion<Recording> {
           ..write('status: $status, ')
           ..write('microphoneName: $microphoneName, ')
           ..write('warning: $warning, ')
+          ..write('audioFileName: $audioFileName, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();

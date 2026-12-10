@@ -8,7 +8,7 @@ struct RecordingManifest: Codable {
   static let fileName = "session.json"
   static let systemFile = "system.caf"
   static let microphoneFile = "microphone.caf"
-  static let mixedFile = "recording.m4a"
+  static let mixedFile = "Без названия.wav"
 
   let id: String
   let createdAt: String
@@ -16,6 +16,7 @@ struct RecordingManifest: Codable {
   var status: RecordingStatus
   var microphoneName: String
   var warning: String?
+  var audioFileName: String?
 
   func save(in directory: URL) throws {
     try JSONEncoder().encode(self).write(
@@ -37,6 +38,7 @@ struct RecordingManifest: Codable {
       "status": status.rawValue, "microphoneName": microphoneName,
     ]
     if let warning { result["warning"] = warning }
+    if let audioFileName { result["audioFileName"] = audioFileName }
     return result
   }
 }

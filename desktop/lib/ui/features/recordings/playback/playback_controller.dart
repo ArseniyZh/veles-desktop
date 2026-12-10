@@ -422,6 +422,30 @@ class PlaybackController extends ChangeNotifier {
     await _schedule();
   }
 
+  Future<void> release(String id) async {
+    if (_disposed || selected?.id != id) return;
+    final int generation = ++_generation;
+    selected = null;
+    _desiredPlaying = false;
+    scrubbing = false;
+    _pendingSeek = null;
+    _preview = null;
+    error = null;
+    _clock.stop();
+    _clock.reset();
+    snapshot = PlaybackSnapshot(
+      visible: snapshot.visible,
+      volume: _volume,
+      speed: _speed,
+    );
+    _notify();
+    _positionChanged();
+    await _work;
+    if (!_disposed && generation == _generation && selected == null) {
+      await native.close();
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;

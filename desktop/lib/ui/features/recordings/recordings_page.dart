@@ -205,6 +205,11 @@ class _RecordingsPageState extends State<RecordingsPage>
                             firstInDay: first,
                             lastInDay: last,
                             onSelect: () => controller.togglePlayer(recording),
+                            onRename: (String name) =>
+                                controller.rename(recording, name),
+                            onDelete: () => controller.delete(recording),
+                            actionsEnabled:
+                                controller.initialized && !controller.busy,
                           ),
                       };
                     },

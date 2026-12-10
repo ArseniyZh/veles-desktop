@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:veles_desktop/data/models/recording_file_name.dart';
 import 'package:veles_desktop/data/services/storage/app_database.dart';
 
 enum RecordingStatus { ready, interrupted, failed }
@@ -12,6 +13,7 @@ class AudioRecording {
     required this.status,
     required this.microphoneName,
     this.warning,
+    this.audioFileName = RecordingFileName.defaultWav,
   });
 
   final String id;
@@ -20,6 +22,28 @@ class AudioRecording {
   final RecordingStatus status;
   final String microphoneName;
   final String? warning;
+  final String audioFileName;
+  String get title => RecordingFileName.title(audioFileName);
+
+  AudioRecording withFileName(String value) => AudioRecording(
+    id: id,
+    createdAt: createdAt,
+    durationMs: durationMs,
+    status: status,
+    microphoneName: microphoneName,
+    warning: warning,
+    audioFileName: value,
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    'durationMs': durationMs,
+    'status': status.name,
+    'microphoneName': microphoneName,
+    'warning': warning,
+    'audioFileName': audioFileName,
+  };
 
   static final RegExp _identifier = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
@@ -42,11 +66,14 @@ class AudioRecording {
           .where((RecordingStatus item) => item.name == status)
           .firstOrNull;
       final Object? warning = value['warning'];
+      final Object? fileName = value['audioFileName'];
       if (validId(id) &&
           created != null &&
           duration >= 0 &&
           state != null &&
-          (warning == null || warning is String)) {
+          (warning == null || warning is String) &&
+          (fileName == null ||
+              (fileName is String && RecordingFileName.valid(fileName)))) {
         return AudioRecording(
           id: id,
           createdAt: created,
@@ -54,6 +81,9 @@ class AudioRecording {
           status: state,
           microphoneName: microphone,
           warning: warning as String?,
+          audioFileName: fileName is String
+              ? fileName
+              : RecordingFileName.legacy,
         );
       }
     }
@@ -67,5 +97,6 @@ class AudioRecording {
     status: RecordingStatus.values.byName(row.status),
     microphoneName: row.microphoneName,
     warning: row.warning,
+    audioFileName: row.audioFileName,
   );
 }

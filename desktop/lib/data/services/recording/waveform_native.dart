@@ -13,4 +13,6 @@ class WaveformNative {
         }),
       );
   Future<void> cancel() => _channel.invokeMethod<void>('cancelWaveform');
+  Future<void> forget(String id) =>
+      _channel.invokeMethod<void>('forgetWaveform', {'id': id});
 }

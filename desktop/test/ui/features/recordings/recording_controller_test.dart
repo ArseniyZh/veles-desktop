@@ -25,6 +25,7 @@ void main() {
   late RecordingController controller;
   late Map<String, Object?> state;
   late List<String> calls;
+  late List<String> loadedPaths;
   bool denyStart = false;
   Completer<void>? configureGate;
 
@@ -36,6 +37,7 @@ void main() {
     );
     controller = RecordingController(RecordingsRepository(store));
     calls = [];
+    loadedPaths = [];
     denyStart = false;
     configureGate = null;
     state = {
@@ -69,6 +71,9 @@ void main() {
               return null;
             case 'loadPlayback':
               final Object? arguments = call.arguments;
+              if (arguments case {'path': final String path}) {
+                loadedPaths.add(path);
+              }
               return {
                 'recordingId': arguments is Map ? arguments['id'] : null,
                 'phase': 'paused',
@@ -76,6 +81,20 @@ void main() {
                 'durationMs': 2000,
                 'revision': 1,
               };
+            case 'seek':
+              if (call.arguments case {
+                'id': final String recordingId,
+                'positionMs': final int position,
+              }) {
+                return {
+                  'recordingId': recordingId,
+                  'phase': 'paused',
+                  'positionMs': position,
+                  'durationMs': 2000,
+                  'revision': 2,
+                };
+              }
+              throw ArgumentError('Некорректная тестовая перемотка.');
             case 'playbackStatus':
             case 'pause':
               return {
@@ -84,6 +103,17 @@ void main() {
                 'durationMs': 0,
                 'revision': 0,
               };
+            case 'play':
+              if (call.arguments case {'id': final String recordingId}) {
+                return {
+                  'recordingId': recordingId,
+                  'phase': 'playing',
+                  'positionMs': 600,
+                  'durationMs': 2000,
+                  'revision': 3,
+                };
+              }
+              throw ArgumentError('Некорректный тестовый запуск плеера.');
             case 'waveform':
               return {
                 'durationMs': 2000,
@@ -143,6 +173,58 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     }
   });
+
+  for (final bool playing in [false, true]) {
+    test('renames and deletes actual files with playing=$playing', () async {
+      final AudioRecording item = AudioRecording(
+        id: id,
+        createdAt: DateTime.utc(2026, 12, 10),
+        durationMs: 2000,
+        status: RecordingStatus.ready,
+        microphoneName: 'Mic',
+      );
+      final Directory folder = Directory(
+        p.join(controller.repository.working.path, id),
+      );
+      await folder.create(recursive: true);
+      await File(p.join(folder.path, 'session.json'))
+          .writeAsString(jsonEncode(item.toMap()));
+      await File(p.join(folder.path, item.audioFileName))
+          .writeAsBytes([1, 2, 3]);
+      await File(p.join(folder.path, 'system.caf')).writeAsBytes([4]);
+      await controller.repository.publish(item);
+      final String originalPath = controller.repository.audioPath(item);
+      await controller.initialize();
+      await controller.select(item);
+      await controller.playback.seek(600);
+      if (playing) await controller.playback.toggle();
+      await controller.rename(item, 'Рабочая встреча');
+      expect(controller.error, isNull);
+      expect(controller.recordings.single.title, 'Рабочая встреча');
+      expect(
+        controller.playback.selected?.audioFileName,
+        'Рабочая встреча.wav',
+      );
+      expect(controller.playback.positionMs, closeTo(600, 150));
+      expect(controller.playback.playing, playing);
+      expect(loadedPaths.last, endsWith('Рабочая встреча.wav'));
+      expect(
+        calls.lastIndexOf('closePlayback'),
+        lessThan(calls.lastIndexOf('loadPlayback')),
+      );
+      expect(await File(originalPath).exists(), isFalse);
+      expect(await File(loadedPaths.last).readAsBytes(), [1, 2, 3]);
+      await controller.delete(controller.recordings.single);
+      expect(controller.error, isNull);
+      expect(controller.recordings, isEmpty);
+      expect(controller.playback.selected, isNull);
+      expect(controller.waveform.data, isNull);
+      expect(calls, contains('forgetWaveform'));
+      expect(await Directory(p.dirname(originalPath)).exists(), isFalse);
+      await controller.repository.reconcile();
+      expect(await controller.repository.list(), isEmpty);
+    });
+  }
 
   test(
     'activates only after storage recovery and surfaces permission failures',

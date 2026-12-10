@@ -11,6 +11,7 @@ class FakePlayback extends PlaybackNative {
   int loads = 0;
   int plays = 0;
   int pauses = 0;
+  int closes = 0;
   Completer<void>? loadGate;
   Completer<void>? seekGate;
   bool failLoad = false;
@@ -75,6 +76,16 @@ class FakePlayback extends PlaybackNative {
       phase: positionMs == value.durationMs
           ? PlaybackPhase.ended
           : PlaybackPhase.paused,
+    );
+  }
+
+  @override
+  Future<void> close() async {
+    closes++;
+    value = PlaybackSnapshot(
+      volume: value.volume,
+      speed: value.speed,
+      revision: value.revision + 1,
     );
   }
 

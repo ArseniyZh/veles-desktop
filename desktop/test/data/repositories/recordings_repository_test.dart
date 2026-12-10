@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:veles_desktop/data/models/audio_recording.dart';
+import 'package:veles_desktop/data/models/recording_file_name.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
 import 'package:veles_desktop/data/services/storage/app_database.dart';
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
@@ -33,6 +34,25 @@ void main() {
     await File(p.join(folder.path, 'recording.m4a')).writeAsBytes([1, 2, 3]);
     await File(p.join(folder.path, 'system.caf')).writeAsBytes([4, 5]);
     await File(p.join(folder.path, 'microphone.caf')).writeAsBytes([6, 7]);
+  }
+
+  Future<AudioRecording> publishWav({String identifier = id}) async {
+    await prepare();
+    Directory folder = Directory(p.join(repository.working.path, id));
+    if (identifier != id) {
+      folder = await folder.rename(p.join(repository.working.path, identifier));
+    }
+    final AudioRecording item = AudioRecording.fromMap({
+      ...manifest,
+      'id': identifier,
+      'audioFileName': RecordingFileName.defaultWav,
+    });
+    await File(p.join(folder.path, 'recording.m4a'))
+        .rename(p.join(folder.path, item.audioFileName));
+    await File(p.join(folder.path, 'session.json'))
+        .writeAsString(jsonEncode(item.toMap()));
+    await repository.publish(item);
+    return item;
   }
 
   setUp(() async {
@@ -141,10 +161,312 @@ void main() {
       expect(
         (await database.customSelect('PRAGMA user_version').getSingle())
             .read<int>('user_version'),
-        2,
+        AppDatabase.currentVersion,
       );
     });
   });
+
+  test(
+    'migrates released v2 rows without renaming or losing M4A files',
+    () async {
+      await prepare();
+      await repository.publish(AudioRecording.fromMap(manifest));
+      await store.close();
+      await paths.database.delete();
+      final sqlite.Database old = sqlite.sqlite3.open(paths.database.path);
+      old.execute('PRAGMA application_id = ${AppDatabase.applicationId}');
+      old.execute(
+        'CREATE TABLE recordings (id TEXT NOT NULL PRIMARY KEY, created_at INTEGER NOT NULL, duration_ms INTEGER NOT NULL, status TEXT NOT NULL, microphone_name TEXT NOT NULL, warning TEXT)',
+      );
+      old.execute('INSERT INTO recordings VALUES (?, ?, ?, ?, ?, ?)', [
+        id,
+        DateTime.utc(2026, 12, 10, 9).millisecondsSinceEpoch ~/ 1000,
+        2000,
+        'ready',
+        'Old microphone',
+        null,
+      ]);
+      old.execute('PRAGMA user_version = 2');
+      old.close();
+      store = await LocalDataStore.open(paths: paths, appVersion: 'upgraded');
+      repository = RecordingsRepository(store);
+      final AudioRecording saved = (await repository.list()).single;
+      expect(saved.audioFileName, 'recording.m4a');
+      expect(saved.microphoneName, 'Old microphone');
+      expect(await File(repository.audioPath(saved)).readAsBytes(), [1, 2, 3]);
+      expect(await paths.backups.list().length, 1);
+    },
+  );
+
+  test('renames the actual WAV and retains its name after republishing and restart', () async {
+    final AudioRecording item = await publishWav();
+    expect(item.title, 'Без названия');
+    final String oldPath = repository.audioPath(item);
+    final AudioRecording updated = await repository.rename(
+      item,
+      'Встреча команды',
+    );
+    expect(p.basename(repository.audioPath(updated)), 'Встреча команды.wav');
+    expect(await File(oldPath).exists(), isFalse);
+    expect(await File(repository.audioPath(updated)).readAsBytes(), [1, 2, 3]);
+    await repository.publish(item);
+    expect(
+      (await repository.list()).single.audioFileName,
+      'Встреча команды.wav',
+    );
+    await store.close();
+    store = await LocalDataStore.open(paths: paths, appVersion: 'reopened');
+    repository = RecordingsRepository(store);
+    await repository.reconcile();
+    final AudioRecording saved = (await repository.list()).single;
+    expect(saved.audioFileName, 'Встреча команды.wav');
+    expect(await File(repository.audioPath(saved)).readAsBytes(), [1, 2, 3]);
+  });
+
+  test('renames legacy M4A and supports case-only changes', () async {
+    await prepare();
+    final AudioRecording item = AudioRecording.fromMap(manifest);
+    await repository.publish(item);
+    final AudioRecording named = await repository.rename(item, 'Созвон');
+    final AudioRecording upper = await repository.rename(named, 'СОЗВОН');
+    expect(upper.audioFileName, 'СОЗВОН.m4a');
+    final List<String> names = await Directory(
+      p.dirname(repository.audioPath(upper)),
+    ).list().map((FileSystemEntity file) => p.basename(file.path)).toList();
+    expect(names, contains('СОЗВОН.m4a'));
+    expect(names, isNot(contains('Созвон.m4a')));
+  });
+
+  test(
+    'a collision or invalid name does not overwrite existing audio',
+    () async {
+      final AudioRecording item = await publishWav();
+      final File other = File(
+        p.join(p.dirname(repository.audioPath(item)), 'Занято.wav'),
+      );
+      await other.writeAsBytes([9, 8, 7]);
+      await expectLater(
+        repository.rename(item, 'Занято'),
+        throwsFormatException,
+      );
+      await expectLater(
+        repository.rename(item, '../outside'),
+        throwsFormatException,
+      );
+      expect(await other.readAsBytes(), [9, 8, 7]);
+      expect(await File(repository.audioPath(item)).readAsBytes(), [1, 2, 3]);
+      expect(
+        (await repository.list()).single.audioFileName,
+        RecordingFileName.defaultWav,
+      );
+    },
+  );
+
+  test('duplicate default names are independent and deletion removes only the chosen recording', () async {
+    final AudioRecording first = await publishWav();
+    final AudioRecording second = await publishWav(
+      identifier: 'b2222222-2222-4222-8222-222222222222',
+    );
+    expect(first.audioFileName, second.audioFileName);
+    await repository.delete(first);
+    await repository.delete(first);
+    await repository.reconcile();
+    expect((await repository.list()).single.id, second.id);
+    expect(
+      await Directory(p.dirname(repository.audioPath(first))).exists(),
+      isFalse,
+    );
+    expect(await File(repository.audioPath(second)).readAsBytes(), [1, 2, 3]);
+    await expectLater(repository.publish(first), throwsFormatException);
+  });
+
+  for (int phase = 0; phase < 4; phase++) {
+    test(
+      'recovers interrupted rename phase $phase from files and manifest',
+      () async {
+        final AudioRecording item = await publishWav();
+        final AudioRecording renamed = item.withFileName('После сбоя.wav');
+        final Directory folder = Directory(
+          p.dirname(repository.audioPath(item)),
+        );
+        final File staged = File(p.join(folder.path, '.rename-session.json'));
+        await staged.writeAsString(jsonEncode(renamed.toMap()));
+        if (phase >= 1) {
+          await File(repository.audioPath(item))
+              .rename(p.join(folder.path, '.rename-audio'));
+        }
+        if (phase >= 2) {
+          await File(p.join(folder.path, '.rename-audio'))
+              .rename(repository.audioPath(renamed));
+        }
+        if (phase >= 3) {
+          await staged.rename(p.join(folder.path, 'session.json'));
+        }
+        await repository.reconcile();
+        final AudioRecording saved = (await repository.list()).single;
+        expect(saved.audioFileName, renamed.audioFileName);
+        expect(await File(repository.audioPath(saved)).readAsBytes(), [
+          1,
+          2,
+          3,
+        ]);
+        expect(await staged.exists(), isFalse);
+        expect(
+          await File(p.join(folder.path, '.rename-audio')).exists(),
+          isFalse,
+        );
+      },
+    );
+  }
+
+  test(
+    'an incomplete rename intent leaves the original audio intact',
+    () async {
+      final AudioRecording item = await publishWav();
+      final File partial = File(
+        p.join(
+          p.dirname(repository.audioPath(item)),
+          '.rename-session.json.tmp',
+        ),
+      );
+      await partial.writeAsString('{incomplete');
+      await repository.reconcile();
+      expect(await partial.exists(), isFalse);
+      expect(
+        (await repository.list()).single.audioFileName,
+        item.audioFileName,
+      );
+      expect(await File(repository.audioPath(item)).readAsBytes(), [1, 2, 3]);
+    },
+  );
+
+  test('recovers a deletion interrupted before the database update without resurrection', () async {
+    final AudioRecording item = await publishWav();
+    final Directory folder = Directory(p.dirname(repository.audioPath(item)));
+    final Directory staged = await folder.rename(
+      p.join(folder.parent.path, '.$id.deleting'),
+    );
+    await repository.reconcile();
+    expect(await repository.list(), isEmpty);
+    expect(await staged.exists(), isFalse);
+    await repository.reconcile();
+    expect(await repository.list(), isEmpty);
+  });
+
+  test('a database failure after rename retains audio and a retry repairs the index', () async {
+    final AudioRecording item = await publishWav();
+    await store.withData(
+      (database, _) => database.customStatement(
+        "CREATE TRIGGER fail_rename BEFORE UPDATE ON recordings BEGIN SELECT RAISE(FAIL, 'blocked-rename'); END",
+      ),
+    );
+    await expectLater(
+      repository.rename(item, 'Сохранённое имя'),
+      throwsA(
+        predicate(
+          (Object failure) => failure.toString().contains('blocked-rename'),
+        ),
+      ),
+    );
+    final File saved = File(
+      p.join(p.dirname(repository.audioPath(item)), 'Сохранённое имя.wav'),
+    );
+    expect(await saved.readAsBytes(), [1, 2, 3]);
+    await store.withData(
+      (database, _) => database.customStatement('DROP TRIGGER fail_rename'),
+    );
+    await repository.rename(item, 'Сохранённое имя');
+    expect(
+      (await repository.list()).single.audioFileName,
+      'Сохранённое имя.wav',
+    );
+  });
+
+  test(
+    'a database failure during deletion retains all files for recovery',
+    () async {
+      final AudioRecording item = await publishWav();
+      await store.withData(
+        (database, _) => database.customStatement(
+          "CREATE TRIGGER fail_delete BEFORE DELETE ON recordings BEGIN SELECT RAISE(FAIL, 'blocked-delete'); END",
+        ),
+      );
+      await expectLater(
+        repository.delete(item),
+        throwsA(
+          predicate(
+            (Object failure) => failure.toString().contains('blocked-delete'),
+          ),
+        ),
+      );
+      final Directory staged = Directory(
+        p.join(paths.files.path, 'recordings', '.$id.deleting'),
+      );
+      expect(
+        await File(p.join(staged.path, item.audioFileName)).readAsBytes(),
+        [1, 2, 3],
+      );
+      expect(await File(p.join(staged.path, 'system.caf')).exists(), isTrue);
+      await store.withData(
+        (database, _) => database.customStatement('DROP TRIGGER fail_delete'),
+      );
+      await repository.reconcile();
+      expect(await repository.list(), isEmpty);
+      expect(await staged.exists(), isFalse);
+    },
+  );
+
+  test(
+    'deletes failed sessions and rejects identifiers outside the library',
+    () async {
+      await prepare();
+      final AudioRecording failed = AudioRecording.fromMap({
+        ...manifest,
+        'status': 'failed',
+      });
+      await File(p.join(repository.working.path, id, 'session.json'))
+          .writeAsString(jsonEncode(failed.toMap()));
+      await File(p.join(repository.working.path, id, 'recording.m4a')).delete();
+      await repository.publish(failed);
+      await repository.delete(failed);
+      expect(await repository.list(), isEmpty);
+      final AudioRecording invalid = AudioRecording(
+        id: '../outside',
+        createdAt: failed.createdAt,
+        durationMs: 0,
+        status: RecordingStatus.failed,
+        microphoneName: 'Mic',
+      );
+      await expectLater(repository.delete(invalid), throwsFormatException);
+      await expectLater(
+        repository.rename(invalid, 'Outside'),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test(
+    'a renamed file and metadata survive backup and restore together',
+    () async {
+      final AudioRecording item = await publishWav();
+      final AudioRecording updated = await repository.rename(
+        item,
+        'Архивная встреча',
+      );
+      final File backup = File(p.join(sandbox.path, 'renamed.zip'));
+      await store.exportTo(backup);
+      await repository.delete(updated);
+      await store.restoreFrom(backup);
+      await repository.reconcile();
+      final AudioRecording restored = (await repository.list()).single;
+      expect(restored.audioFileName, updated.audioFileName);
+      expect(await File(repository.audioPath(restored)).readAsBytes(), [
+        1,
+        2,
+        3,
+      ]);
+    },
+  );
 
   test('rejects invalid identifiers and incomplete transport data', () {
     expect(

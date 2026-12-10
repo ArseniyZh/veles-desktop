@@ -119,6 +119,10 @@ final class RecorderBridge: NSObject {
     case "cancelWaveform":
       waveform.cancel()
       return nil
+    case "forgetWaveform":
+      guard let id = arguments["id"] as? String else { throw RecordingError.invalidSession }
+      try await waveform.forget(id: id)
+      return nil
     case "loadPlayback":
       guard let id = arguments["id"] as? String, UUID(uuidString: id) != nil,
         let path = arguments["path"] as? String
@@ -130,6 +134,9 @@ final class RecorderBridge: NSObject {
       else { throw RecordingError.audio("Прослушивание недоступно во время записи.") }
       return try playback.play(id: id).channelValue
     case "pause": return playback.pause().channelValue
+    case "closePlayback":
+      playback.close()
+      return nil
     case "seek":
       guard let id = arguments["id"] as? String, let position = arguments["positionMs"] as? Int
       else {

@@ -281,6 +281,31 @@ void main() {
     expect(native.loads, 1);
   });
 
+  test('releasing a selected recording closes its file and permits loading a renamed path', () async {
+    final AudioRecording item = recording('a');
+    await controller.select(item);
+    await controller.toggle();
+    await controller.release(item.id);
+    expect(controller.selected, isNull);
+    expect(controller.expanded, isFalse);
+    expect(controller.playing, isFalse);
+    expect(native.closes, 1);
+    await controller.select(item.withFileName('Новое имя.wav'));
+    expect(native.loads, 2);
+  });
+
+  test(
+    'releasing another recording leaves the selected player running',
+    () async {
+      await controller.select(recording('a'));
+      await controller.toggle();
+      await controller.release('b');
+      expect(controller.selected?.id, 'a');
+      expect(controller.playing, isTrue);
+      expect(native.closes, 0);
+    },
+  );
+
   test('rejects invalid native playback states', () {
     expect(
       () => PlaybackSnapshot.decode({

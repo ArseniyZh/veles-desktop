@@ -149,6 +149,17 @@ class RecordingController extends ChangeNotifier {
     await Future.wait([preparation, analysis]);
   }
 
+  Future<void> togglePlayer(AudioRecording item) async {
+    if (_disposed || _closing) {
+      return;
+    }
+    if (playback.expanded && playback.selected?.id == item.id) {
+      await playback.collapse();
+    } else {
+      await select(item);
+    }
+  }
+
   Future<void> _perform(Future<void> Function() operation) async {
     if (busy || _closing || _disposed) {
       return;
@@ -174,7 +185,7 @@ class RecordingController extends ChangeNotifier {
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
     try {
-      await playback.pauseForExit();
+      await playback.pause();
       await waveform.cancel();
       await native.stop();
       snapshot = await native.snapshot();

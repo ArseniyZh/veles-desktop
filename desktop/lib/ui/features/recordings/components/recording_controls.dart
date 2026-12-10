@@ -18,43 +18,82 @@ class RecordingControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final VelesMetrics metrics = VelesMetrics.of(context);
+    final ThemeData theme = Theme.of(context);
     final bool recording = snapshot.phase == CapturePhase.recording;
     final bool pending =
         snapshot.phase == CapturePhase.preparing ||
         snapshot.phase == CapturePhase.finalizing;
-    return VelesPanel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            recording
-                ? 'Идёт запись · ${audioTime(snapshot.elapsedMs)}'
-                : 'Запись звука',
-            style: Theme.of(context).textTheme.titleMedium,
+    final Widget details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          recording
+              ? 'Идёт запись · ${audioTime(snapshot.elapsedMs)}'
+              : 'Новая запись',
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
-          SizedBox(height: metrics.itemGap),
+        ),
+        if (snapshot.message case final String message) ...[
+          SizedBox(height: metrics.itemGap / 2),
           Text(
-            snapshot.message ??
-                'Звук Mac и ваш микрофон записываются одновременно.',
-          ),
-          SizedBox(height: metrics.sectionGap),
-          AudioLevel(label: 'Звук Mac', value: snapshot.systemLevel),
-          SizedBox(height: metrics.itemGap),
-          AudioLevel(label: 'Микрофон', value: snapshot.microphoneLevel),
-          SizedBox(height: metrics.sectionGap),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: VelesButton(
-              label: pending
-                  ? 'Подождите…'
-                  : recording
-                  ? 'Остановить и сохранить'
-                  : 'Начать запись',
-              onPressed: pending ? null : onToggle,
-              isLoading: pending,
+            message,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ],
+        SizedBox(height: metrics.sectionGap),
+        Wrap(
+          spacing: metrics.sectionGap,
+          runSpacing: metrics.itemGap,
+          children: [
+            AudioLevel(
+              label: 'Звук Mac',
+              value: snapshot.systemLevel,
+              icon: Icons.volume_up_outlined,
+            ),
+            AudioLevel(
+              label: 'Микрофон',
+              value: snapshot.microphoneLevel,
+              icon: Icons.mic_none_rounded,
+            ),
+          ],
+        ),
+      ],
+    );
+    final Widget action = VelesButton(
+      label: pending
+          ? 'Подождите…'
+          : recording
+          ? 'Остановить и сохранить'
+          : 'Начать запись',
+      icon: recording ? Icons.stop_rounded : Icons.circle,
+      onPressed: pending ? null : onToggle,
+      isLoading: pending,
+    );
+    return VelesPanel(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double scale = MediaQuery.textScalerOf(context).scale(1);
+          if (constraints.maxWidth < metrics.recordingPanelBreakpoint * scale) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                details,
+                SizedBox(height: metrics.sectionGap),
+                action,
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: details),
+              SizedBox(width: metrics.sectionGap),
+              action,
+            ],
+          );
+        },
       ),
     );
   }

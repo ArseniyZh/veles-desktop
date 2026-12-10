@@ -6,6 +6,7 @@ import 'package:veles_desktop/ui/features/recordings/components/playback_toolbar
 import 'package:veles_desktop/ui/features/recordings/components/waveform_seek_bar.dart';
 import 'package:veles_desktop/ui/features/recordings/playback/playback_controller.dart';
 import 'package:veles_desktop/ui/features/recordings/playback/waveform_controller.dart';
+import 'package:veles_desktop/ui/features/recordings/recording_date.dart';
 
 class RecordingCard extends StatelessWidget {
   const RecordingCard({
@@ -13,12 +14,16 @@ class RecordingCard extends StatelessWidget {
     required this.playback,
     required this.waveform,
     required this.onSelect,
+    this.firstInDay = true,
+    this.lastInDay = true,
     super.key,
   });
   final AudioRecording recording;
   final PlaybackController playback;
   final WaveformController waveform;
   final VoidCallback onSelect;
+  final bool firstInDay;
+  final bool lastInDay;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -26,99 +31,125 @@ class RecordingCard extends StatelessWidget {
     builder: (BuildContext context, Widget? child) {
       final VelesMetrics metrics = VelesMetrics.of(context);
       final ColorScheme colors = Theme.of(context).colorScheme;
-      final bool selected = playback.selected?.id == recording.id;
+      final bool selected =
+          playback.expanded && playback.selected?.id == recording.id;
       final bool available = recording.status != RecordingStatus.failed;
-      return Padding(
-        padding: EdgeInsets.only(bottom: metrics.itemGap),
+      return ClipRRect(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(firstInDay ? metrics.panelRadius : 0),
+          bottom: Radius.circular(lastInDay ? metrics.panelRadius : 0),
+        ),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: selected
                 ? colors.surfaceContainer
                 : colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(metrics.panelRadius),
-            border: Border.all(
-              color: selected ? colors.outline : colors.outlineVariant,
-            ),
           ),
-          child: Padding(
-            padding: EdgeInsets.all(metrics.panelPadding),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                InkWell(
-                  onTap: onSelect,
-                  borderRadius: BorderRadius.circular(metrics.radius),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      vertical: metrics.itemGap / 2,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          available
-                              ? Icons.graphic_eq
-                              : Icons.warning_amber_rounded,
-                          size: metrics.iconSize,
-                        ),
-                        SizedBox(width: metrics.itemGap),
-                        Expanded(
-                          child: Text(
-                            recording.title,
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                        ),
-                        SizedBox(width: metrics.itemGap),
-                        Text(
-                          audioTime(recording.durationMs),
-                          style: Theme.of(context).textTheme.labelMedium,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (recording.status == RecordingStatus.interrupted)
-                  Text(
-                    'Запись была прервана',
-                    style: Theme.of(context).textTheme.labelMedium
-                        ?.copyWith(color: colors.onSurfaceVariant),
-                  ),
-                if (selected) ...[
-                  SizedBox(height: metrics.itemGap),
-                  if (available)
-                    ListenableBuilder(
-                      listenable: waveform,
-                      builder: (BuildContext context, Widget? child) => Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+          child: AnimatedSize(
+            alignment: Alignment.topCenter,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : metrics.motion,
+            curve: Curves.easeOutCubic,
+            child: Padding(
+              padding: EdgeInsets.all(metrics.panelPadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  InkWell(
+                    onTap: onSelect,
+                    borderRadius: BorderRadius.circular(metrics.radius),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        vertical: metrics.itemGap / 2,
+                      ),
+                      child: Row(
                         children: [
-                          WaveformSeekBar(
-                            controller: playback,
-                            waveform: waveform.recordingId == recording.id
-                                ? waveform.data
-                                : null,
+                          Icon(
+                            available
+                                ? Icons.graphic_eq
+                                : Icons.warning_amber_rounded,
+                            size: metrics.iconSize,
                           ),
-                          SizedBox(height: metrics.itemGap / 2),
-                          PlaybackToolbar(controller: playback),
-                          if (waveform.loading)
-                            Text(
-                              'Подготавливаем форму звука…',
-                              style: Theme.of(context).textTheme.labelSmall,
+                          SizedBox(width: metrics.itemGap),
+                          Expanded(
+                            child: Text(
+                              RecordingDate.title(recording.createdAt),
+                              style: Theme.of(context).textTheme.titleSmall,
                             ),
-                          if (waveform.error case final String error)
-                            Text(
-                              error,
-                              style: Theme.of(context).textTheme.labelSmall,
-                            ),
+                          ),
+                          SizedBox(width: metrics.itemGap),
+                          Text(
+                            audioTime(recording.durationMs),
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                          ),
                         ],
                       ),
                     ),
-                  if (playback.blocked && available)
-                    const Text('Прослушивание приостановлено на время записи.'),
-                  if (recording.warning case final String warning)
-                    Text(warning, style: Theme.of(context).textTheme.bodySmall),
-                  if (playback.error case final String error)
-                    Text(error, style: TextStyle(color: colors.error)),
+                  ),
+                  if (recording.status == RecordingStatus.interrupted)
+                    Text(
+                      'Запись была прервана',
+                      style: Theme.of(context).textTheme.labelMedium
+                          ?.copyWith(color: colors.onSurfaceVariant),
+                    ),
+                  if (selected) ...[
+                    SizedBox(height: metrics.itemGap),
+                    if (available)
+                      ListenableBuilder(
+                        listenable: waveform,
+                        builder: (BuildContext context, Widget? child) =>
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                WaveformSeekBar(
+                                  controller: playback,
+                                  waveform: waveform.recordingId == recording.id
+                                      ? waveform.data
+                                      : null,
+                                ),
+                                SizedBox(height: metrics.itemGap / 2),
+                                PlaybackToolbar(controller: playback),
+                                if (waveform.loading)
+                                  Text(
+                                    'Подготавливаем форму звука…',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall,
+                                  ),
+                                if (waveform.error case final String error)
+                                  Text(
+                                    error,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall,
+                                  ),
+                              ],
+                            ),
+                      ),
+                    if (playback.blocked && available)
+                      const Text(
+                        'Прослушивание приостановлено на время записи.',
+                      ),
+                    if (recording.warning case final String warning)
+                      Text(
+                        warning,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    if (playback.error case final String error)
+                      Text(error, style: TextStyle(color: colors.error)),
+                  ],
+                  if (!lastInDay) ...[
+                    SizedBox(height: metrics.itemGap),
+                    Divider(height: 1, color: colors.outlineVariant),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

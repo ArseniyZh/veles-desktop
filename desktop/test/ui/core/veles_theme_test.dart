@@ -28,7 +28,7 @@ void main() {
       ),
     );
     expect(actual, Brightness.dark);
-    expect(background, const Color(0xFF101010));
+    expect(background, const Color(0xFF121214));
   });
 
   testWidgets(

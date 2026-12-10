@@ -137,15 +137,40 @@ void main() {
       expect(native.seeks, [84000]);
       expect(selections, 0);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.byType(DropdownButton<double>));
-      await tester.pumpAndSettle();
-      for (final String speed in ['0.5×', '1×', '1.5×', '2×']) {
-        expect(find.text(speed), findsWidgets);
+      final Finder speedMenu = find.byType(DropdownButton<double>);
+      final Finder arrow = find.descendant(
+        of: speedMenu,
+        matching: find.byIcon(Icons.arrow_drop_down),
+      );
+      final Offset arrowPosition = tester.getCenter(arrow);
+      final Offset playPosition = tester.getCenter(
+        find.bySemanticsLabel('Воспроизвести'),
+      );
+      final Offset volumePosition = tester.getCenter(
+        find.byType(CupertinoSlider),
+      );
+      for (final (double speed, String label) in [
+        (0.5, '0.5×'),
+        (2.0, '2×'),
+        (1.0, '1×'),
+        (1.5, '1.5×'),
+      ]) {
+        await tester.tap(speedMenu);
+        await tester.pumpAndSettle();
+        for (final String option in ['0.5×', '1×', '1.5×', '2×']) {
+          expect(find.text(option), findsWidgets);
+        }
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+        expect(playback.speed, speed);
+        expect(native.value.speed, speed);
+        expect(tester.getCenter(arrow), arrowPosition);
+        expect(
+          tester.getCenter(find.bySemanticsLabel('Воспроизвести')),
+          playPosition,
+        );
+        expect(tester.getCenter(find.byType(CupertinoSlider)), volumePosition);
       }
-      await tester.tap(find.text('1.5×').last);
-      await tester.pumpAndSettle();
-      expect(playback.speed, 1.5);
-      expect(native.value.speed, 1.5);
       final Rect volume = tester.getRect(find.byType(CupertinoSlider));
       await tester.dragFrom(
         Offset(volume.right - 14, volume.center.dy),
@@ -156,6 +181,69 @@ void main() {
       expect(native.value.volume, playback.volume);
       expect(selections, 0);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Expanded recordings stay joined to their day group at every position',
+    (WidgetTester tester) async {
+      final PlaybackController playback = PlaybackController(
+        audioPath: (_) => '/audio.m4a',
+        native: FakePlayback(),
+      );
+      final WaveformController waveform = WaveformController(
+        audioPath: (_) => '/audio.m4a',
+      );
+      addTearDown(playback.dispose);
+      addTearDown(waveform.dispose);
+      final List<AudioRecording> items = List.generate(
+        3,
+        (int index) => AudioRecording(
+          id: 'item-$index',
+          createdAt: DateTime(2026, 12, 10, 16, index),
+          durationMs: 120000,
+          status: RecordingStatus.ready,
+          microphoneName: 'Mic',
+        ),
+      );
+      Finder row(int index) => find.byKey(ValueKey<String>(items[index].id));
+      await tester.pumpWidget(
+        VelesApp(
+          home: Column(
+            children: [
+              for (int index = 0; index < items.length; index++)
+                RecordingCard(
+                  key: ValueKey<String>(items[index].id),
+                  recording: items[index],
+                  playback: playback,
+                  waveform: waveform,
+                  firstInDay: index == 0,
+                  lastInDay: index == items.length - 1,
+                  onSelect: () {},
+                ),
+            ],
+          ),
+        ),
+      );
+      for (int selected = 0; selected < items.length; selected++) {
+        final double collapsed = tester.getSize(row(selected)).height;
+        await playback.select(items[selected]);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        final double during = tester.getSize(row(selected)).height;
+        await tester.pumpAndSettle();
+        final double expanded = tester.getSize(row(selected)).height;
+        expect(expanded, greaterThan(collapsed));
+        expect(during, inInclusiveRange(collapsed, expanded));
+        for (int index = 1; index < items.length; index++) {
+          expect(
+            tester.getRect(row(index)).top,
+            closeTo(tester.getRect(row(index - 1)).bottom, 0.01),
+          );
+        }
+        expect(find.byType(WaveformSeekBar), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
     },
   );
 

@@ -3,12 +3,18 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:veles_desktop/app/veles_app.dart';
+import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
 import 'package:veles_desktop/data/services/storage/local_data_store.dart';
+import 'package:veles_desktop/ui/features/recordings/components/waveform_seek_bar.dart';
 import 'package:veles_desktop/ui/features/recordings/recording_controller.dart';
+import 'package:veles_desktop/ui/features/recordings/recording_date.dart';
+import 'package:veles_desktop/ui/features/recordings/recordings_page.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -99,6 +105,43 @@ void main() {
         .setMockMethodCallHandler(channel, null);
     await store.close();
     await sandbox.delete(recursive: true);
+  });
+
+  testWidgets('Repeated header taps collapse and reopen the same player', (
+    WidgetTester tester,
+  ) async {
+    final AudioRecording item = AudioRecording(
+      id: id,
+      createdAt: DateTime.utc(2026),
+      durationMs: 2000,
+      status: RecordingStatus.ready,
+      microphoneName: 'Mic',
+    );
+    controller.recordings = [item];
+    try {
+      await tester.pumpWidget(
+        VelesApp(home: RecordingsPage(controller: controller)),
+      );
+      final Finder header = find.text(RecordingDate.title(item.createdAt));
+      expect(find.byType(WaveformSeekBar), findsNothing);
+      await tester.tap(header);
+      await tester.pumpAndSettle();
+      expect(find.byType(WaveformSeekBar), findsOneWidget);
+      await tester.tap(header);
+      await tester.pumpAndSettle();
+      expect(find.byType(WaveformSeekBar), findsNothing);
+      expect(controller.playback.expanded, isFalse);
+      await tester.tap(header);
+      await tester.pumpAndSettle();
+      expect(find.byType(WaveformSeekBar), findsOneWidget);
+      expect(
+        calls.where((String method) => method == 'loadPlayback'),
+        hasLength(1),
+      );
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   test(

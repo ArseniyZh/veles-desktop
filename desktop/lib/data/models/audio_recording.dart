@@ -68,10 +68,4 @@ class AudioRecording {
     microphoneName: row.microphoneName,
     warning: row.warning,
   );
-
-  String get title {
-    final DateTime date = createdAt.toLocal();
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${two(date.day)}.${two(date.month)}.${date.year} · ${two(date.hour)}:${two(date.minute)}';
-  }
 }

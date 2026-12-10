@@ -14,6 +14,7 @@ class FakePlayback extends PlaybackNative {
   Completer<void>? loadGate;
   Completer<void>? seekGate;
   bool failLoad = false;
+  bool failPause = false;
   Completer<void>? optionsGate;
   final List<(double, double)> options = [];
   bool quantizeVolume = false;
@@ -55,6 +56,12 @@ class FakePlayback extends PlaybackNative {
 
   @override
   Future<PlaybackSnapshot> pause() async {
+    if (failPause) {
+      throw PlatformException(
+        code: 'playback',
+        message: 'Не удалось поставить запись на паузу.',
+      );
+    }
     pauses++;
     return update(phase: PlaybackPhase.paused);
   }

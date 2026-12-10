@@ -31,6 +31,7 @@ class PlaybackController extends ChangeNotifier {
   bool _processing = false;
   bool _polling = false;
   bool _disposed = false;
+  bool _collapsed = false;
   int _generation = 0;
   int? _pendingSeek;
   int? _preview;
@@ -44,6 +45,7 @@ class PlaybackController extends ChangeNotifier {
       _desiredPlaying && !blocked && !scrubbing && !preparing && error == null;
   int get durationMs => snapshot.durationMs;
   bool get visible => snapshot.visible;
+  bool get expanded => selected != null && !_collapsed;
   double get positionMs {
     if (_preview case final int preview) {
       return preview.toDouble();
@@ -64,7 +66,12 @@ class PlaybackController extends ChangeNotifier {
   }
 
   Future<void> select(AudioRecording item) {
+    final bool wasCollapsed = _collapsed;
+    _collapsed = false;
     if (selected?.id == item.id && snapshot.phase != PlaybackPhase.failed) {
+      if (wasCollapsed) {
+        _notify();
+      }
       return _work;
     }
     selected = item;
@@ -87,7 +94,7 @@ class PlaybackController extends ChangeNotifier {
   }
 
   Future<void> toggle() {
-    if (selected == null || blocked) {
+    if (!expanded || blocked) {
       return Future<void>.value();
     }
     error = null;
@@ -386,11 +393,32 @@ class PlaybackController extends ChangeNotifier {
     }
   }
 
-  Future<void> pauseForExit() async {
+  Future<void> collapse() async {
+    if (_disposed || selected == null) {
+      return;
+    }
+    final int generation = _generation;
+    final bool hadError = error != null;
+    _collapsed = true;
+    await pause();
+    // Новая ошибка паузы должна оставаться видимой, не меняя более поздний выбор.
+    if (!_disposed &&
+        generation == _generation &&
+        _collapsed &&
+        !hadError &&
+        error != null) {
+      _collapsed = false;
+      _notify();
+    }
+  }
+
+  Future<void> pause() async {
     _desiredPlaying = false;
     scrubbing = false;
     _pendingSeek = null;
     _preview = null;
+    _notify();
+    _positionChanged();
     await _schedule();
   }
 

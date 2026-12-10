@@ -113,6 +113,66 @@ void main() {
     expect(controller.playing, isTrue);
   });
 
+  test(
+    'Collapsing pauses playback and reopening preserves the loaded position',
+    () async {
+      await controller.select(recording('a'));
+      await controller.seek(45000);
+      await controller.toggle();
+      await controller.collapse();
+      expect(controller.expanded, isFalse);
+      expect(controller.playing, isFalse);
+      expect(native.value.phase, PlaybackPhase.paused);
+      expect(controller.positionMs, 45000);
+      await controller.toggle();
+      expect(native.plays, 1);
+      await controller.select(recording('a'));
+      expect(controller.expanded, isTrue);
+      expect(controller.positionMs, 45000);
+      expect(native.loads, 1);
+      expect(controller.playing, isFalse);
+      await controller.toggle();
+      expect(controller.playing, isTrue);
+    },
+  );
+
+  test(
+    'A failed pause leaves the player expanded with a visible error',
+    () async {
+      await controller.select(recording('a'));
+      await controller.toggle();
+      native.failPause = true;
+      await controller.collapse();
+      expect(controller.expanded, isTrue);
+      expect(
+        controller.error,
+        contains('Не удалось поставить запись на паузу.'),
+      );
+    },
+  );
+
+  for (final String next in ['a', 'b']) {
+    test(
+      'Reopening $next while a collapsed load is pending keeps the latest selection',
+      () async {
+        native.loadGate = Completer<void>();
+        final Future<void> loading = controller.select(recording('a'));
+        await Future<void>.delayed(Duration.zero);
+        final Future<void> collapsed = controller.collapse();
+        expect(controller.expanded, isFalse);
+        final Future<void> reopened = controller.select(recording(next));
+        native.loadGate!.complete();
+        await Future.wait([loading, collapsed, reopened]);
+        expect(controller.selected?.id, next);
+        expect(controller.snapshot.recordingId, next);
+        expect(controller.expanded, isTrue);
+        expect(controller.playing, isFalse);
+        expect(native.plays, 0);
+        expect(native.loads, next == 'a' ? 1 : 2);
+      },
+    );
+  }
+
   test('drag updates immediately, pauses once, commits only the final position and resumes', () async {
     await controller.select(recording('a'));
     await controller.toggle();

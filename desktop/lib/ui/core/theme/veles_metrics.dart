@@ -12,13 +12,19 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
     this.itemGap = 8,
     this.sectionGap = 16,
     this.pagePadding = 16,
-    this.radius = 6,
-    this.panelRadius = 8,
+    this.radius = 8,
+    this.panelRadius = 12,
     this.contentWidth = 840,
     this.playbackVolumeWidth = 108,
     this.waveformBarWidth = 2,
     this.waveformBarGap = 2,
     this.audioLevelHeight = 4,
+    this.brandIconSize = 40,
+    this.playbackButtonSize = 40,
+    this.waveformHeight = 48,
+    this.audioLevelWidth = 80,
+    this.recordingPanelBreakpoint = 620,
+    this.playbackVolumeScale = 0.7,
     this.motion = const Duration(milliseconds: 150),
   });
 
@@ -38,6 +44,12 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
   final double waveformBarWidth;
   final double waveformBarGap;
   final double audioLevelHeight;
+  final double brandIconSize;
+  final double playbackButtonSize;
+  final double waveformHeight;
+  final double audioLevelWidth;
+  final double recordingPanelBreakpoint;
+  final double playbackVolumeScale;
   final Duration motion;
 
   static VelesMetrics of(BuildContext context) {
@@ -66,6 +78,12 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
     double? waveformBarWidth,
     double? waveformBarGap,
     double? audioLevelHeight,
+    double? brandIconSize,
+    double? playbackButtonSize,
+    double? waveformHeight,
+    double? audioLevelWidth,
+    double? recordingPanelBreakpoint,
+    double? playbackVolumeScale,
     Duration? motion,
   }) => VelesMetrics(
     controlHeight: controlHeight ?? this.controlHeight,
@@ -86,6 +104,13 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
     waveformBarWidth: waveformBarWidth ?? this.waveformBarWidth,
     waveformBarGap: waveformBarGap ?? this.waveformBarGap,
     audioLevelHeight: audioLevelHeight ?? this.audioLevelHeight,
+    brandIconSize: brandIconSize ?? this.brandIconSize,
+    playbackButtonSize: playbackButtonSize ?? this.playbackButtonSize,
+    waveformHeight: waveformHeight ?? this.waveformHeight,
+    audioLevelWidth: audioLevelWidth ?? this.audioLevelWidth,
+    recordingPanelBreakpoint:
+        recordingPanelBreakpoint ?? this.recordingPanelBreakpoint,
+    playbackVolumeScale: playbackVolumeScale ?? this.playbackVolumeScale,
     motion: motion ?? this.motion,
   );
 
@@ -118,6 +143,20 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
           waveformBarGap + (other.waveformBarGap - waveformBarGap) * t,
       audioLevelHeight:
           audioLevelHeight + (other.audioLevelHeight - audioLevelHeight) * t,
+      brandIconSize: brandIconSize + (other.brandIconSize - brandIconSize) * t,
+      playbackButtonSize:
+          playbackButtonSize +
+          (other.playbackButtonSize - playbackButtonSize) * t,
+      waveformHeight:
+          waveformHeight + (other.waveformHeight - waveformHeight) * t,
+      audioLevelWidth:
+          audioLevelWidth + (other.audioLevelWidth - audioLevelWidth) * t,
+      recordingPanelBreakpoint:
+          recordingPanelBreakpoint +
+          (other.recordingPanelBreakpoint - recordingPanelBreakpoint) * t,
+      playbackVolumeScale:
+          playbackVolumeScale +
+          (other.playbackVolumeScale - playbackVolumeScale) * t,
       motion: Duration(
         microseconds:
             (motion.inMicroseconds +

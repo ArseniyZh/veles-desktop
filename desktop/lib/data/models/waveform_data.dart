@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:veles_desktop/data/models/audio_level_scale.dart';
+
 class WaveformData {
   static const double _peakWeight = 0.35;
-  static const double _amplitudeFloor = 0.000001;
-  static const double _dynamicRangeDb = 60;
 
   const WaveformData({
     required this.durationMs,
@@ -72,11 +72,7 @@ class WaveformData {
         );
       }
       // Общая шкала в dB сохраняет тихие участки тихими при любой ширине карточки.
-      result[bar] =
-          ((20 * math.log(math.max(amplitude, _amplitudeFloor)) / math.ln10 +
-                      _dynamicRangeDb) /
-                  _dynamicRangeDb)
-              .clamp(0, 1);
+      result[bar] = AudioLevelScale.normalize(amplitude);
     }
     return result;
   }

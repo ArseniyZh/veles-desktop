@@ -146,7 +146,7 @@ class _WaveformSeekBarState extends State<WaveformSeekBar>
                       'Звуковая дорожка. Нажмите или перетащите для перемотки.',
                   child: RepaintBoundary(
                     child: SizedBox(
-                      height: metrics.controlHeight,
+                      height: metrics.waveformHeight,
                       child: CustomPaint(
                         painter: _WaveformPainter(
                           bars: _bars,
@@ -232,6 +232,17 @@ class _WaveformPainter extends CustomPainter {
     canvas.clipRect(Rect.fromLTWH(0, 0, size.width * progress, size.height));
     canvas.drawPath(_path!, Paint()..color = active);
     canvas.restore();
+    final double x = (size.width * progress).clamp(
+      barWidth / 2,
+      math.max(barWidth / 2, size.width - barWidth / 2),
+    );
+    canvas.drawLine(
+      Offset(x, 0),
+      Offset(x, size.height),
+      Paint()
+        ..color = active
+        ..strokeWidth = barWidth / 2,
+    );
   }
 
   @override

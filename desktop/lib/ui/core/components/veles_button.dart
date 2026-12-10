@@ -11,12 +11,14 @@ class VelesButton extends StatelessWidget {
     required this.onPressed,
     this.variant = VelesButtonVariant.primary,
     this.isLoading = false,
+    this.icon,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final VelesButtonVariant variant;
   final bool isLoading;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -26,6 +28,9 @@ class VelesButton extends StatelessWidget {
       children: [
         if (isLoading) ...[
           VelesActivityIndicator(color: colors.onSurfaceVariant),
+          SizedBox(width: VelesMetrics.of(context).itemGap),
+        ] else if (icon case final IconData symbol) ...[
+          Icon(symbol, size: VelesMetrics.of(context).iconSize),
           SizedBox(width: VelesMetrics.of(context).itemGap),
         ],
         Flexible(child: Text(label, textAlign: TextAlign.center)),

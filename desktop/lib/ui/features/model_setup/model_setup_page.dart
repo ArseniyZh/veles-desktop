@@ -34,7 +34,7 @@ class ModelSetupPage extends StatelessWidget {
           ? 'Скачиваем модели…'
           : controller.action == ModelSetupAction.prepare
           ? 'Проверяем файлы…'
-          : 'Проверяем модели…';
+          : 'Запускаем Veles…';
       return SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -128,19 +128,13 @@ class ModelSetupPage extends StatelessWidget {
                         value: downloading ? state?.fraction : null,
                         semanticsLabel: title,
                       ),
-                      SizedBox(height: metrics.itemGap),
-                      if (downloading && state != null)
+                      if (downloading && state != null) ...[
+                        SizedBox(height: metrics.itemGap),
                         Text(
                           '${(state.fraction * 100).floor()}% · ${_megabytes(state.completedBytes)} / ${_megabytes(state.totalBytes)} МБ',
                           style: theme.textTheme.bodyMedium,
-                        )
-                      else
-                        Text(
-                          'Это может занять некоторое время.',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
                         ),
+                      ],
                     ],
                   ],
                 ),

@@ -2,7 +2,7 @@ import Foundation
 
 enum RecordingStatus: String, Codable { case recording, finalizing, ready, interrupted, failed }
 enum CapturePhase: String { case idle, preparing, recording, finalizing, failed }
-enum AudioSource { case system, microphone }
+enum AudioSource: String { case system, microphone }
 
 struct RecordingManifest: Codable {
   static let fileName = "session.json"

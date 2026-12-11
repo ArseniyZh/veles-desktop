@@ -44,6 +44,12 @@ final class RecorderBridge: NSObject {
       Task { do { try await self.toggleRecording() } catch { self.session.report(error) } }
     }
     recordingMenu.onLibrary = { [weak self] in self?.showLibrary() }
+    recordingMenu.onSourceChange = { [weak self] source, enabled in
+      guard let self, !self.quitting else { return }
+      do { try self.session.setSourceEnabled(source, enabled: enabled) } catch {
+        self.session.report(error)
+      }
+    }
     recordingMenu.onQuit = { [weak self] in self?.requestQuit() }
     statusItem.menu = recordingMenu.menu
     let refreshTimer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -124,6 +130,12 @@ final class RecorderBridge: NSObject {
       try await session.stop(reason: nil)
       return nil
     case "status": return snapshot()
+    case "setSourceEnabled":
+      guard !quitting, let name = arguments["source"] as? String,
+        let source = AudioSource(rawValue: name), let enabled = arguments["enabled"] as? Bool
+      else { throw RecordingError.invalidSession }
+      try session.setSourceEnabled(source, enabled: enabled)
+      return snapshot()
     case "acknowledge":
       guard let id = arguments["id"] as? String else { throw RecordingError.invalidSession }
       session.acknowledge(id: id)
@@ -197,6 +209,7 @@ final class RecorderBridge: NSObject {
     var value: [String: Any] = [
       "phase": session.phase.rawValue, "elapsedMs": session.elapsedMs,
       "systemLevel": levels.0, "microphoneLevel": levels.1,
+      "systemEnabled": session.systemEnabled, "microphoneEnabled": session.microphoneEnabled,
 
     ]
     if let message = session.message { value["message"] = message }
@@ -209,7 +222,8 @@ final class RecorderBridge: NSObject {
     let state = RecordingMenuState(
       ready: session.isReady, phase: session.phase, elapsedSeconds: session.elapsedMs / 1000,
       systemLevel: levels.0, microphoneLevel: levels.1, message: session.message,
-      hasPendingRecording: session.completed != nil)
+      hasPendingRecording: session.completed != nil,
+      systemEnabled: session.systemEnabled, microphoneEnabled: session.microphoneEnabled)
     recordingMenu.update(state)
     if let button = statusItem.button {
       statusIcon.update(button: button, state: state)

@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:veles_desktop/app/veles_app.dart';
 import 'package:veles_desktop/data/models/audio_recording.dart';
+import 'package:veles_desktop/data/models/audio_source.dart';
+import 'package:veles_desktop/data/models/recording_snapshot.dart';
 import 'package:veles_desktop/data/models/recording_transcript.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
@@ -29,6 +31,9 @@ void main() {
   late List<String> loadedPaths;
   bool denyStart = false;
   Completer<void>? configureGate;
+  Completer<void>? sourceGate;
+  Completer<Object?>? statusGate;
+  bool denySourceChange = false;
 
   setUp(() async {
     sandbox = await Directory.systemTemp.createTemp('veles-controller-test-');
@@ -41,11 +46,16 @@ void main() {
     loadedPaths = [];
     denyStart = false;
     configureGate = null;
+    sourceGate = null;
+    statusGate = null;
+    denySourceChange = false;
     state = {
       'phase': 'idle',
       'elapsedMs': 0,
       'systemLevel': 0.0,
       'microphoneLevel': 0.0,
+      'systemEnabled': true,
+      'microphoneEnabled': true,
       'playing': false,
       'positionMs': 0,
     };
@@ -57,7 +67,22 @@ void main() {
               await configureGate?.future;
               return null;
             case 'status':
-              return state;
+              return statusGate?.future ?? state;
+            case 'setSourceEnabled':
+              await sourceGate?.future;
+              if (denySourceChange) {
+                throw PlatformException(
+                  code: 'recording',
+                  message: 'Источник недоступен',
+                );
+              }
+              if (call.arguments case {
+                'source': final String source,
+                'enabled': final bool enabled,
+              }) {
+                state['${source}Enabled'] = enabled;
+              }
+              return Map<String, Object?>.of(state);
             case 'start':
               if (denyStart) {
                 throw PlatformException(
@@ -136,6 +161,91 @@ void main() {
         .setMockMethodCallHandler(channel, null);
     await store.close();
     await sandbox.delete(recursive: true);
+  });
+
+  test(
+    'unavailable source changes preserve errors without native calls',
+    () async {
+      controller.error = 'Предыдущая ошибка';
+      await controller.setSourceEnabled(AudioSource.microphone, false);
+      expect(calls, isEmpty);
+      expect(controller.error, 'Предыдущая ошибка');
+      await controller.initialize();
+      final AudioRecording completed = AudioRecording(
+        id: id,
+        createdAt: DateTime.utc(2026),
+        durationMs: 2000,
+        status: RecordingStatus.ready,
+        microphoneName: 'Mic',
+      );
+      for (final RecordingSnapshot blocked in [
+        const RecordingSnapshot(phase: CapturePhase.preparing),
+        const RecordingSnapshot(phase: CapturePhase.finalizing),
+        RecordingSnapshot(completed: completed),
+      ]) {
+        controller.snapshot = blocked;
+        controller.error = 'Предыдущая ошибка';
+        calls.clear();
+        await controller.setSourceEnabled(AudioSource.microphone, false);
+        expect(calls, isEmpty);
+        expect(controller.error, 'Предыдущая ошибка');
+      }
+    },
+  );
+
+  test(
+    'changes sources before and during recording and keeps confirmed state',
+    () async {
+      await controller.initialize();
+      await controller.setSourceEnabled(AudioSource.microphone, false);
+      expect(controller.capture.value.microphoneEnabled, isFalse);
+      expect(controller.capture.value.systemEnabled, isTrue);
+      await controller.toggle();
+      await controller.setSourceEnabled(AudioSource.system, false);
+      expect(controller.capture.value.sourcesMuted, isTrue);
+      expect(state['phase'], 'recording');
+      await controller.toggle();
+      await controller.toggle();
+      expect(controller.capture.value.sourcesMuted, isTrue);
+      denySourceChange = true;
+      await controller.setSourceEnabled(AudioSource.system, true);
+      expect(controller.error, 'Источник недоступен');
+      expect(controller.capture.value.systemEnabled, isFalse);
+    },
+  );
+
+  test(
+    'blocks duplicate source commands while awaiting native confirmation',
+    () async {
+      await controller.initialize();
+      sourceGate = Completer<void>();
+      final Future<void> changing = controller.setSourceEnabled(
+        AudioSource.microphone,
+        false,
+      );
+      await Future<void>.delayed(Duration.zero);
+      await controller.setSourceEnabled(AudioSource.microphone, true);
+      expect(
+        calls.where((String call) => call == 'setSourceEnabled'),
+        hasLength(1),
+      );
+      sourceGate!.complete();
+      await changing;
+      expect(controller.capture.value.microphoneEnabled, isFalse);
+    },
+  );
+
+  test('ignores a stale status response after source confirmation', () async {
+    await controller.initialize();
+    final Map<String, Object?> stale = Map<String, Object?>.of(state);
+    statusGate = Completer<Object?>();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await controller.setSourceEnabled(AudioSource.microphone, false);
+    expect(controller.capture.value.microphoneEnabled, isFalse);
+    statusGate!.complete(stale);
+    statusGate = null;
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.capture.value.microphoneEnabled, isFalse);
   });
 
   testWidgets('Repeated header taps collapse and reopen the same player', (

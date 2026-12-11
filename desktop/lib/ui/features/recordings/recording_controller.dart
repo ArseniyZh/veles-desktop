@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:veles_desktop/data/models/audio_recording.dart';
+import 'package:veles_desktop/data/models/audio_source.dart';
 import 'package:veles_desktop/data/models/recording_snapshot.dart';
 import 'package:veles_desktop/data/services/recording/recording_native.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
@@ -41,6 +42,7 @@ class RecordingController extends ChangeNotifier {
   bool _polling = false;
   bool _closing = false;
   bool _disposed = false;
+  int _sourceRevision = 0;
 
   Future<void> initialize() async {
     if (_disposed) {
@@ -95,11 +97,13 @@ class RecordingController extends ChangeNotifier {
       return;
     }
     _polling = true;
+    final int revision = _sourceRevision;
     try {
-      snapshot = await native.snapshot();
-      if (_disposed) {
+      final RecordingSnapshot updated = await native.snapshot();
+      if (_disposed || _closing || revision != _sourceRevision) {
         return;
       }
+      snapshot = updated;
       capture.value = snapshot;
       await playback.setBlocked(
         snapshot.phase == CapturePhase.recording ||
@@ -142,6 +146,27 @@ class RecordingController extends ChangeNotifier {
       await native.start();
     }
   });
+
+  Future<void> setSourceEnabled(AudioSource source, bool enabled) {
+    if (!initialized ||
+        snapshot.phase == CapturePhase.preparing ||
+        snapshot.phase == CapturePhase.finalizing ||
+        snapshot.completed != null) {
+      return Future<void>.value();
+    }
+    return _perform(() async {
+      // Поздний ответ опроса не должен возвращать состояние до переключения.
+      _sourceRevision++;
+      final RecordingSnapshot updated = await native.setSourceEnabled(
+        source,
+        enabled,
+      );
+      _sourceRevision++;
+      if (_disposed || _closing) return;
+      snapshot = updated;
+      capture.value = snapshot;
+    });
+  }
 
   Future<void> select(AudioRecording item) async {
     if (_disposed || _closing) {

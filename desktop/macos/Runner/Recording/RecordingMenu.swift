@@ -9,6 +9,9 @@ final class RecordingMenu: NSObject, NSMenuDelegate {
   var onToggle: (() -> Void)?
   var onLibrary: (() -> Void)?
   var onQuit: (() -> Void)?
+  var onSourceChange: ((AudioSource, Bool) -> Void)? {
+    didSet { header.onSourceChange = onSourceChange }
+  }
 
   override init() {
     super.init()

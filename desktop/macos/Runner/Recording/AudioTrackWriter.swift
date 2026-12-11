@@ -27,7 +27,7 @@ final class AudioTrackWriter {
       ], commonFormat: .pcmFormatFloat32, interleaved: false)
   }
 
-  func append(_ buffer: AVAudioPCMBuffer, at seconds: Double) throws {
+  func append(_ buffer: AVAudioPCMBuffer, at seconds: Double, enabled: Bool = true) throws {
     guard seconds.isFinite, seconds >= 0, buffer.format.sampleRate.isFinite,
       buffer.format.sampleRate > 0, let file
     else {
@@ -59,6 +59,12 @@ final class AudioTrackWriter {
         // Конвертер вправе запросить меньше исходного буфера. Передача целого
         // буфера в ответ на такой запрос теряет его хвост и создаёт паузы.
         let chunk = try Self.copy(buffer, offset: inputOffset, frames: count)
+        // Тишина на входе не оставляет приглушённую речь в истории ресемплера.
+        if !enabled {
+          for audio in UnsafeMutableAudioBufferListPointer(chunk.mutableAudioBufferList) {
+            if let data = audio.mData { memset(data, 0, Int(audio.mDataByteSize)) }
+          }
+        }
         inputOffset += count
         state.pointee = .haveData
         return chunk
@@ -84,7 +90,12 @@ final class AudioTrackWriter {
       let destination = aligned.floatChannelData?[0]
     else { throw RecordingError.audio("Не удалось подготовить аудиобуфер.") }
     aligned.frameLength = count
-    destination.update(from: samples.advanced(by: Int(overlap)), count: Int(count))
+    if enabled {
+      destination.update(from: samples.advanced(by: Int(overlap)), count: Int(count))
+    } else {
+      // История конвертера может содержать хвост предыдущего слышимого буфера.
+      destination.initialize(repeating: 0, count: Int(count))
+    }
     var maximum: Float = 0
     for index in 0..<Int(count) { maximum = max(maximum, abs(destination[index])) }
     peak = Double(min(1, maximum))

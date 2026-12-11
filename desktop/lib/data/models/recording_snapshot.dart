@@ -8,6 +8,8 @@ class RecordingSnapshot {
     this.elapsedMs = 0,
     this.systemLevel = 0,
     this.microphoneLevel = 0,
+    this.systemEnabled = true,
+    this.microphoneEnabled = true,
     this.message,
     this.completed,
   });
@@ -15,6 +17,9 @@ class RecordingSnapshot {
   final int elapsedMs;
   final double systemLevel;
   final double microphoneLevel;
+  final bool systemEnabled;
+  final bool microphoneEnabled;
+  bool get sourcesMuted => !systemEnabled && !microphoneEnabled;
   final String? message;
   final AudioRecording? completed;
 
@@ -24,6 +29,8 @@ class RecordingSnapshot {
       'elapsedMs': final int elapsed,
       'systemLevel': final num system,
       'microphoneLevel': final num microphone,
+      'systemEnabled': final bool systemEnabled,
+      'microphoneEnabled': final bool microphoneEnabled,
     }) {
       final CapturePhase? state = CapturePhase.values
           .where((CapturePhase item) => item.name == phase)
@@ -39,6 +46,8 @@ class RecordingSnapshot {
           elapsedMs: elapsed,
           systemLevel: system.toDouble().clamp(0, 1),
           microphoneLevel: microphone.toDouble().clamp(0, 1),
+          systemEnabled: systemEnabled,
+          microphoneEnabled: microphoneEnabled,
           message: message as String?,
           completed: value['completed'] == null
               ? null

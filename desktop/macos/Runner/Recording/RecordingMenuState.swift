@@ -8,6 +8,9 @@ struct RecordingMenuState {
   var microphoneLevel = 0.0
   var message: String?
   var hasPendingRecording = false
+  var systemEnabled = true
+  var microphoneEnabled = true
+  var sourcesMuted: Bool { !systemEnabled && !microphoneEnabled }
 
   var canToggle: Bool {
     ready && !hasPendingRecording

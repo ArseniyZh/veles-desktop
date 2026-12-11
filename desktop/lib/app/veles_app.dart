@@ -10,13 +10,16 @@ class VelesApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData appTheme = theme ?? VelesTheme.dark();
-    return MaterialApp(
-      title: 'Veles',
-      theme: appTheme,
-      darkTheme: appTheme,
-      themeMode: ThemeMode.dark,
-      debugShowCheckedModeBanner: false,
-      home: Scaffold(body: home),
+    return TooltipVisibility(
+      visible: false,
+      child: MaterialApp(
+        title: 'Veles',
+        theme: appTheme,
+        darkTheme: appTheme,
+        themeMode: ThemeMode.dark,
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(body: home),
+      ),
     );
   }
 }

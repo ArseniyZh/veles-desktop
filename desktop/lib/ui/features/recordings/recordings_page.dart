@@ -120,6 +120,12 @@ class _RecordingsPageState extends State<RecordingsPage>
                                   ],
                                   RecordingControls(
                                     snapshot: snapshot,
+                                    onSourceChanged:
+                                        controller.initialized &&
+                                            !controller.busy &&
+                                            snapshot.completed == null
+                                        ? controller.setSourceEnabled
+                                        : null,
                                     onToggle:
                                         controller.initialized &&
                                             !controller.busy &&

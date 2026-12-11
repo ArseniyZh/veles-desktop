@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:veles_desktop/data/models/audio_source.dart';
 import 'package:veles_desktop/data/models/recording_snapshot.dart';
 import 'package:veles_desktop/data/services/recording/audio_channel.dart';
 import 'package:veles_desktop/data/models/audio_recording.dart';
@@ -25,6 +26,15 @@ class RecordingNative {
   Future<void> activate() => _channel.invokeMethod<void>('activate');
   Future<void> start() => _channel.invokeMethod<void>('start');
   Future<void> stop() => _channel.invokeMethod<void>('stop');
+  Future<RecordingSnapshot> setSourceEnabled(
+    AudioSource source,
+    bool enabled,
+  ) async => RecordingSnapshot.decode(
+    await _channel.invokeMethod<Object?>('setSourceEnabled', {
+      'source': source.name,
+      'enabled': enabled,
+    }),
+  );
   Future<RecordingSnapshot> snapshot() async =>
       RecordingSnapshot.decode(await _channel.invokeMethod<Object?>('status'));
   Future<void> acknowledge(String id) =>

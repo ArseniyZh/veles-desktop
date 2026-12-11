@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:veles_desktop/app/veles_app.dart';
@@ -9,6 +11,31 @@ import 'package:veles_desktop/ui/core/theme/veles_status_colors.dart';
 import 'package:veles_desktop/ui/core/theme/veles_theme.dart';
 
 void main() {
+  testWidgets('Наведение не показывает всплывающие подсказки', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const VelesApp(
+        home: Center(
+          child: Tooltip(
+            message: 'Всплывающая подсказка',
+            waitDuration: Duration(milliseconds: 100),
+            child: Text('Элемент'),
+          ),
+        ),
+      ),
+    );
+    final TestGesture mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(find.text('Элемент')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Всплывающая подсказка'), findsNothing);
+    await mouse.removePointer();
+    await tester.pumpAndSettle();
+  });
   testWidgets('Системная светлая тема не меняет тёмное оформление', (
     WidgetTester tester,
   ) async {

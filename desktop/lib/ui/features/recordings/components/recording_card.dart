@@ -87,16 +87,11 @@ class RecordingCard extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Tooltip(
-                                  message: recording.title,
-                                  child: Text(
-                                    recording.title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall,
-                                  ),
+                                Text(
+                                  recording.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleSmall,
                                 ),
                                 Text(
                                   RecordingDate.title(recording.createdAt),

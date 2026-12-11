@@ -3,6 +3,7 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoSlider;
 import 'package:material_ui/material_ui.dart';
 import 'package:veles_desktop/app/veles_app.dart';
 import 'package:veles_desktop/data/models/audio_recording.dart';
+import 'package:veles_desktop/data/models/audio_source.dart';
 import 'package:veles_desktop/data/models/recording_snapshot.dart';
 import 'package:veles_desktop/ui/features/recordings/components/audio_time.dart';
 import 'package:veles_desktop/ui/features/recordings/components/recording_card.dart';
@@ -14,6 +15,39 @@ import 'package:veles_desktop/ui/features/recordings/playback/waveform_controlle
 import '../../../support/fake_playback.dart';
 
 void main() {
+  testWidgets('source buttons reflect muted state and block preparation', (
+    WidgetTester tester,
+  ) async {
+    AudioSource? changed;
+    bool? enabled;
+    Future<void> show(CapturePhase phase) => tester.pumpWidget(
+      VelesApp(
+        home: RecordingControls(
+          snapshot: RecordingSnapshot(
+            phase: phase,
+            systemEnabled: false,
+            microphoneEnabled: false,
+          ),
+          onToggle: () {},
+          onSourceChanged: (AudioSource source, bool value) {
+            changed = source;
+            enabled = value;
+          },
+        ),
+      ),
+    );
+    await show(CapturePhase.recording);
+    expect(find.text('Оба источника выключены'), findsOneWidget);
+    expect(find.text('Идёт запись · 00:00'), findsOneWidget);
+    await tester.tap(find.text('Микрофон'));
+    expect(changed, AudioSource.microphone);
+    expect(enabled, isTrue);
+    changed = null;
+    await show(CapturePhase.preparing);
+    await tester.tap(find.text('Звук Mac'));
+    expect(changed, isNull);
+    expect(tester.takeException(), isNull);
+  });
   for (final double scale in [1.0, 2.0]) {
     testWidgets('Inline player fits a compact window at text scale $scale', (
       WidgetTester tester,
@@ -257,6 +291,8 @@ void main() {
       'elapsedMs': 0,
       'systemLevel': 0,
       'microphoneLevel': 0,
+      'systemEnabled': true,
+      'microphoneEnabled': true,
     };
     expect(
       () => RecordingSnapshot.decode({...state, 'phase': 'unknown'}),
@@ -264,6 +300,15 @@ void main() {
     );
     expect(
       () => RecordingSnapshot.decode({...state, 'systemLevel': double.nan}),
+      throwsFormatException,
+    );
+    expect(
+      RecordingSnapshot.decode({...state, 'microphoneEnabled': false})
+          .microphoneEnabled,
+      isFalse,
+    );
+    expect(
+      () => RecordingSnapshot.decode({...state, 'systemEnabled': 'false'}),
       throwsFormatException,
     );
   });

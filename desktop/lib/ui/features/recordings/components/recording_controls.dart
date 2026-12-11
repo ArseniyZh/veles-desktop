@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:veles_desktop/data/models/audio_source.dart';
 import 'package:veles_desktop/data/models/recording_snapshot.dart';
 import 'package:veles_desktop/ui/core/components/veles_button.dart';
 import 'package:veles_desktop/ui/core/components/veles_panel.dart';
@@ -10,10 +11,12 @@ class RecordingControls extends StatelessWidget {
   const RecordingControls({
     required this.snapshot,
     required this.onToggle,
+    this.onSourceChanged,
     super.key,
   });
   final RecordingSnapshot snapshot;
   final VoidCallback? onToggle;
+  final void Function(AudioSource source, bool enabled)? onSourceChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -51,15 +54,42 @@ class RecordingControls extends StatelessWidget {
             AudioLevel(
               label: 'Звук Mac',
               value: snapshot.systemLevel,
-              icon: Icons.volume_up_outlined,
+              icon: snapshot.systemEnabled
+                  ? Icons.volume_up_outlined
+                  : Icons.volume_off_outlined,
+              sourceEnabled: snapshot.systemEnabled,
+              onToggle: pending || onSourceChanged == null
+                  ? null
+                  : () => onSourceChanged!(
+                      AudioSource.system,
+                      !snapshot.systemEnabled,
+                    ),
             ),
             AudioLevel(
               label: 'Микрофон',
               value: snapshot.microphoneLevel,
-              icon: Icons.mic_none_rounded,
+              icon: snapshot.microphoneEnabled
+                  ? Icons.mic_none_rounded
+                  : Icons.mic_off_outlined,
+              sourceEnabled: snapshot.microphoneEnabled,
+              onToggle: pending || onSourceChanged == null
+                  ? null
+                  : () => onSourceChanged!(
+                      AudioSource.microphone,
+                      !snapshot.microphoneEnabled,
+                    ),
             ),
           ],
         ),
+        if (snapshot.sourcesMuted) ...[
+          SizedBox(height: metrics.itemGap),
+          Text(
+            'Оба источника выключены',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ],
     );
     final Widget action = VelesButton(

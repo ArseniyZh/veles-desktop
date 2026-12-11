@@ -11,6 +11,8 @@ final class RecordingSession {
   private var manifest: RecordingManifest?
   private(set) var completed: RecordingManifest?
   private(set) var phase = CapturePhase.idle
+  private(set) var systemEnabled = true
+  private(set) var microphoneEnabled = true
   private(set) var message: String?
   private var ready = false
   private var started = 0.0
@@ -20,6 +22,21 @@ final class RecordingSession {
   var onChange: (() -> Void)?
 
   var isReady: Bool { ready }
+  var canSetSources: Bool {
+    ready && completed == nil && (phase == .idle || phase == .recording || phase == .failed)
+  }
+
+  func setSourceEnabled(_ source: AudioSource, enabled: Bool) throws {
+    guard canSetSources else {
+      throw RecordingError.unavailable("Дождитесь завершения подготовки или сохранения записи.")
+    }
+    recorder?.setSourceEnabled(source, enabled: enabled)
+    switch source {
+    case .system: systemEnabled = enabled
+    case .microphone: microphoneEnabled = enabled
+    }
+    onChange?()
+  }
   var levels: (Double, Double) { recorder?.levels ?? (0, 0) }
   var elapsedMs: Int {
     phase == .recording ? Int((SystemAudioRecorder.hostSeconds - started) * 1000) : 0
@@ -80,6 +97,8 @@ final class RecordingSession {
       manifest = item
       try item.save(in: folder)
       let capture = SystemAudioRecorder()
+      capture.setSourceEnabled(.system, enabled: systemEnabled)
+      capture.setSourceEnabled(.microphone, enabled: microphoneEnabled)
       recorder = capture
       capture.onInterruption = { [weak self] reason in self?.interrupt(reason) }
       devices = try AudioDeviceSelection.current()

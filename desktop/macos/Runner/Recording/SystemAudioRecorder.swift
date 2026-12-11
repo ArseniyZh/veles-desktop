@@ -15,6 +15,7 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @un
   private var systemWriter: AudioTrackWriter?
   private var microphoneWriter: AudioTrackWriter?
   private var accepting = false
+  private var enabledSources: Set<AudioSource> = [.system, .microphone]
   private var pendingBuffers = 0
   private static let maximumPendingBuffers = 128
   private static let levelHoldSeconds = 0.5
@@ -40,9 +41,18 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @un
     defer { lock.unlock() }
     let now = Self.hostSeconds
     return (
-      now - systemUpdated < Self.levelHoldSeconds ? systemPeak : 0,
-      now - microphoneUpdated < Self.levelHoldSeconds ? microphonePeak : 0
+      enabledSources.contains(.system) && now - systemUpdated < Self.levelHoldSeconds
+        ? systemPeak : 0,
+      enabledSources.contains(.microphone) && now - microphoneUpdated < Self.levelHoldSeconds
+        ? microphonePeak : 0
     )
+  }
+
+  func setSourceEnabled(_ source: AudioSource, enabled: Bool) {
+    lock.lock()
+    defer { lock.unlock() }
+    if enabled { enabledSources.insert(source) } else { enabledSources.remove(source) }
+    if source == .system { systemPeak = 0 } else { microphonePeak = 0 }
   }
 
   var microphoneIsDelivering: Bool {
@@ -142,6 +152,7 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @un
       // stop() не должен закрыть файлы, пока принятый буфер копируется
       // и ещё не поставлен в очередь перед финализацией.
       let copy = try AudioTrackWriter.copy(buffer)
+      let enabled = enabledSources.contains(source)
       writerQueue.async { [weak self] in
         guard let self else { return }
         defer {
@@ -149,7 +160,7 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @un
           self.pendingBuffers -= 1
           self.lock.unlock()
         }
-        self.write(copy, timestamp: timestamp, source: source)
+        self.write(copy, timestamp: timestamp, source: source, enabled: enabled)
       }
       lock.unlock()
     } catch {
@@ -159,17 +170,19 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @un
     }
   }
 
-  private func write(_ buffer: AVAudioPCMBuffer, timestamp: Double, source: AudioSource) {
+  private func write(
+    _ buffer: AVAudioPCMBuffer, timestamp: Double, source: AudioSource, enabled: Bool
+  ) {
     do {
       let writer = source == .microphone ? microphoneWriter : systemWriter
-      try writer?.append(buffer, at: max(0, timestamp - epoch))
+      try writer?.append(buffer, at: max(0, timestamp - epoch), enabled: enabled)
       lock.lock()
       if source == .microphone {
-        microphonePeak = writer?.peak ?? 0
+        microphonePeak = enabled && enabledSources.contains(source) ? writer?.peak ?? 0 : 0
         microphoneUpdated = Self.hostSeconds
         microphoneReceived = true
       } else {
-        systemPeak = writer?.peak ?? 0
+        systemPeak = enabled && enabledSources.contains(source) ? writer?.peak ?? 0 : 0
         systemUpdated = Self.hostSeconds
       }
       lock.unlock()

@@ -19,6 +19,7 @@ struct RecordingMenuTests {
       try layout()
       try icons()
       try levels()
+      try sources()
       NSLog("Проверки меню пройдены: состояния, команды, размеры, иконки и шкала звука.")
     } catch {
       NSLog("Проверки меню завершились ошибкой: %@", error.localizedDescription)
@@ -122,7 +123,7 @@ struct RecordingMenuTests {
     try require(header.frame.width == 272 && idleHeight < 160, "Блок статуса не стал компактным.")
     header.update(RecordingMenuState(ready: true, phase: .recording))
     try require(
-      header.frame.height > idleHeight, "Скрытие готовности убрало статус активной записи.")
+      header.frame.height == idleHeight, "Смена статуса меняет высоту открытого меню.")
     header.update(
       RecordingMenuState(
         ready: true, phase: .failed,
@@ -136,21 +137,27 @@ struct RecordingMenuTests {
       !fields.contains { $0.stringValue == "Звук" || $0.stringValue == "Veles" },
       "В шапке меню остался лишний заголовок.")
     guard let timer = fields.first(where: { $0.stringValue == "00:00" }),
-      let source = fields.first(where: { $0.stringValue == "Микрофон" })
+      let button = buttons(in: header).first(where: {
+        $0.title == "Микрофон" && $0.isBordered && $0.imagePosition != .imageOnly
+      }),
+      let timerContainer = timer.superview,
+      let sourceContainer = button.superview
     else {
       throw MenuTestFailure(errorDescription: "Таймер или подпись источника отсутствует в шапке.")
     }
+    let timerEdge = timerContainer.convert(timer.alignmentRect(forFrame: timer.frame), to: header)
+      .minX
+    let sourceEdge = sourceContainer.convert(
+      button.alignmentRect(forFrame: button.frame), to: header
+    ).minX
     try require(
-      timer.alignment == .left
-        && abs(
-          timer.convert(timer.bounds, to: header).minX
-            - source.convert(source.bounds, to: header).minX) < 0.5,
-      "Таймер не выровнен по левому краю с подписями источников.")
+      timer.alignment == .left && abs(timerEdge - sourceEdge) < 0.5,
+      "Таймер и переключатели не выровнены по левому краю: \(timerEdge), \(sourceEdge).")
     for theme in [NSAppearance.Name.darkAqua, .aqua] {
       header.appearance = NSAppearance(named: theme)
       for phase in [CapturePhase.idle, .preparing, .recording, .finalizing, .failed] {
         header.update(RecordingMenuState(ready: true, phase: phase))
-        let expected = phase == .recording ? NSColor.labelColor : source.textColor
+        let expected = phase == .recording ? NSColor.labelColor : NSColor.secondaryLabelColor
         try require(timer.textColor == expected, "Цвет таймера не соответствует фазе \(phase).")
       }
     }
@@ -160,6 +167,62 @@ struct RecordingMenuTests {
   private static func textFields(in view: NSView) -> [NSTextField] {
     if let field = view as? NSTextField { return [field] }
     return view.subviews.flatMap { textFields(in: $0) }
+  }
+
+  @MainActor
+  private static func buttons(in view: NSView) -> [NSButton] {
+    if let button = view as? NSButton { return [button] }
+    return view.subviews.flatMap { buttons(in: $0) }
+  }
+
+  @MainActor
+  private static func sources() throws {
+    let panel = RecordingMenu()
+    var state = RecordingMenuState(ready: true, phase: .recording)
+    var changes: [(AudioSource, Bool)] = []
+    panel.onSourceChange = { [weak panel] source, enabled in
+      changes.append((source, enabled))
+      if source == .system {
+        state.systemEnabled = enabled
+      } else {
+        state.microphoneEnabled = enabled
+      }
+      panel?.update(state)
+    }
+    panel.update(state)
+    let controls = buttons(in: panel.header)
+    try require(controls.count == 2, "Не созданы два переключателя источников.")
+    let height = panel.header.frame.height
+    controls[0].performClick(nil)
+    controls[1].performClick(nil)
+    try require(
+      changes.count == 2 && changes[0].0 == .system && !changes[0].1 && changes[1].0 == .microphone
+        && !changes[1].1, "Источники не передают явное состояние.")
+    try require(
+      state.sourcesMuted && state.phase == .recording, "Выключение обоих остановило запись.")
+    try require(panel.header.frame.height == height, "Приглушение меняет размер открытого меню.")
+    try require(
+      textFields(in: panel.header).contains { $0.stringValue == "Оба источника выключены" },
+      "Нет подписи о тишине.")
+    state.phase = .finalizing
+    panel.update(state)
+    controls[0].performClick(nil)
+    try require(
+      changes.count == 2 && !controls[0].isEnabled, "Источник переключается во время сохранения.")
+    state.phase = .recording
+    panel.update(state)
+    var remainedOpen = false
+    let timer = Timer(timeInterval: 0.1, repeats: false) { _ in
+      MainActor.assumeIsolated {
+        controls[1].performClick(nil)
+        remainedOpen = panel.header.window != nil && state.microphoneEnabled
+        panel.menu.cancelTracking()
+      }
+    }
+    RunLoop.main.add(timer, forMode: .eventTracking)
+    panel.menu.popUp(positioning: nil, at: NSPoint(x: 100, y: 100), in: nil)
+    timer.invalidate()
+    try require(remainedOpen, "Переключатель закрывает открытое системное меню.")
   }
 
   @MainActor

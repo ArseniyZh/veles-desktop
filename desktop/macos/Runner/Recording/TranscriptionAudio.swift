@@ -4,6 +4,7 @@ enum TranscriptionAudio {
   static let sampleRate = 16_000.0
   static let maximumDuration = 7200.0
   static let maximumBytes = 1024 * 1024 * 1024
+  static let freeSpaceReserve = 64 * 1024 * 1024
 
   // Вызывается только на принадлежащей сервису фоновой задаче.
   static func prepare(source: URL, destination: URL) throws {
@@ -23,8 +24,8 @@ enum TranscriptionAudio {
       .volumeAvailableCapacityKey
     ])
     guard
-      Int64(available.volumeAvailableCapacity ?? 0) > Int64(duration * sampleRate * 2) + 64 * 1024
-        * 1024
+      Int64(available.volumeAvailableCapacity ?? 0) > Int64(duration * sampleRate * 2)
+        + Int64(freeSpaceReserve)
     else {
       throw RecordingError.audio("Недостаточно места для подготовки аудио к расшифровке.")
     }

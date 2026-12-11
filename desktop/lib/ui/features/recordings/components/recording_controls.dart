@@ -12,10 +12,16 @@ class RecordingControls extends StatelessWidget {
     required this.snapshot,
     required this.onToggle,
     this.onSourceChanged,
+    this.onImport,
+    this.importing = false,
+    this.importError,
     super.key,
   });
   final RecordingSnapshot snapshot;
   final VoidCallback? onToggle;
+  final VoidCallback? onImport;
+  final bool importing;
+  final String? importError;
   final void Function(AudioSource source, bool enabled)? onSourceChanged;
 
   @override
@@ -92,38 +98,95 @@ class RecordingControls extends StatelessWidget {
         ],
       ],
     );
-    final Widget action = VelesButton(
+    final Widget recordAction = VelesButton(
       label: pending
           ? 'Подождите…'
           : recording
           ? 'Остановить и сохранить'
           : 'Начать запись',
-      icon: recording ? Icons.stop_rounded : Icons.circle,
       onPressed: pending ? null : onToggle,
       isLoading: pending,
     );
+    final ButtonStyle actionStyle = ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(
+        Size(0, metrics.controlHeight - metrics.itemGap / 2),
+      ),
+      padding: WidgetStatePropertyAll(
+        EdgeInsets.symmetric(
+          horizontal: metrics.controlPaddingHorizontal,
+          vertical: metrics.controlPaddingVertical / 2,
+        ),
+      ),
+      textStyle: WidgetStatePropertyAll(theme.textTheme.bodyMedium),
+    );
+    final Widget actions = Theme(
+      data: theme.copyWith(
+        filledButtonTheme: FilledButtonThemeData(
+          style: actionStyle.merge(theme.filledButtonTheme.style),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: actionStyle
+              .copyWith(
+                side: WidgetStatePropertyAll(
+                  BorderSide(color: theme.colorScheme.outlineVariant),
+                ),
+              )
+              .merge(theme.outlinedButtonTheme.style),
+        ),
+      ),
+      child: IntrinsicWidth(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            recordAction,
+            SizedBox(height: metrics.itemGap),
+            VelesButton(
+              label: importing ? 'Добавляем аудио…' : 'Добавить аудио',
+              variant: VelesButtonVariant.secondary,
+              isLoading: importing,
+              onPressed: onImport,
+            ),
+          ],
+        ),
+      ),
+    );
     return VelesPanel(
-      child: LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints constraints) {
-          final double scale = MediaQuery.textScalerOf(context).scale(1);
-          if (constraints.maxWidth < metrics.recordingPanelBreakpoint * scale) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                details,
-                SizedBox(height: metrics.sectionGap),
-                action,
-              ],
-            );
-          }
-          return Row(
-            children: [
-              Expanded(child: details),
-              SizedBox(width: metrics.sectionGap),
-              action,
-            ],
-          );
-        },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final double scale = MediaQuery.textScalerOf(context).scale(1);
+              if (constraints.maxWidth <
+                  metrics.recordingPanelBreakpoint * scale) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    details,
+                    SizedBox(height: metrics.sectionGap),
+                    actions,
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: details),
+                  SizedBox(width: metrics.sectionGap),
+                  actions,
+                ],
+              );
+            },
+          ),
+          if (importError case final String message) ...[
+            SizedBox(height: metrics.itemGap),
+            Text(
+              message,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

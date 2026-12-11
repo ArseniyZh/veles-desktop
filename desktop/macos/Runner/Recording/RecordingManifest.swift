@@ -1,10 +1,13 @@
 import Foundation
 
-enum RecordingStatus: String, Codable { case recording, finalizing, ready, interrupted, failed }
+enum RecordingStatus: String, Codable, Sendable {
+  case recording, finalizing, ready, interrupted, failed
+}
+enum RecordingOrigin: String, Codable, Sendable { case capture, imported }
 enum CapturePhase: String { case idle, preparing, recording, finalizing, failed }
 enum AudioSource: String { case system, microphone }
 
-struct RecordingManifest: Codable {
+struct RecordingManifest: Codable, Sendable {
   static let fileName = "session.json"
   static let systemFile = "system.caf"
   static let microphoneFile = "microphone.caf"
@@ -14,9 +17,10 @@ struct RecordingManifest: Codable {
   let createdAt: String
   var durationMs: Int
   var status: RecordingStatus
-  var microphoneName: String
+  var microphoneName: String?
   var warning: String?
   var audioFileName: String?
+  var origin: RecordingOrigin?
 
   func save(in directory: URL) throws {
     try JSONEncoder().encode(self).write(
@@ -35,8 +39,10 @@ struct RecordingManifest: Codable {
   var channelValue: [String: Any] {
     var result: [String: Any] = [
       "id": id, "createdAt": createdAt, "durationMs": durationMs,
-      "status": status.rawValue, "microphoneName": microphoneName,
+      "status": status.rawValue,
     ]
+    if let microphoneName { result["microphoneName"] = microphoneName }
+    if let origin { result["origin"] = origin.rawValue }
     if let warning { result["warning"] = warning }
     if let audioFileName { result["audioFileName"] = audioFileName }
     return result

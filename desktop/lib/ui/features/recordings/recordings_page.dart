@@ -30,6 +30,20 @@ class _RecordingsPageState extends State<RecordingsPage>
   final ScrollController _scroll = ScrollController();
   String? _revealId;
 
+  Future<void> _addAudio() async {
+    final added = await widget.controller.importAudio();
+    if (!mounted || added == null || !_scroll.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(_scroll.position.minScrollExtent);
+    } else {
+      await _scroll.animateTo(
+        _scroll.position.minScrollExtent,
+        duration: VelesMetrics.of(context).motion,
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
   void _revealCard(String id, BuildContext cardContext) {
     if (_revealId != id) return;
     // onEnd вызывается до финального layout AnimatedSize; измеряем уже раскрытую карточку.
@@ -172,6 +186,11 @@ class _RecordingsPageState extends State<RecordingsPage>
                                   ],
                                   RecordingControls(
                                     snapshot: snapshot,
+                                    importing: controller.importing,
+                                    onImport: controller.canImport
+                                        ? _addAudio
+                                        : null,
+                                    importError: controller.importError,
                                     onSourceChanged:
                                         controller.initialized &&
                                             !controller.busy &&
@@ -212,7 +231,7 @@ class _RecordingsPageState extends State<RecordingsPage>
                               vertical: metrics.sectionGap,
                             ),
                             child: Text(
-                              'Пока нет записей. Начните запись, чтобы сохранить разговор.',
+                              'Пока нет записей. Начните запись или добавьте аудиофайл.',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),

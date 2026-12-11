@@ -63,6 +63,43 @@ class RecordingsRepository {
     await RecordingFiles.read(destination);
   });
 
+  Future<void> publishImport(AudioRecording recording) =>
+      store.withFiles((Directory files) async {
+        if (!AudioRecording.validId(recording.id) ||
+            recording.origin != RecordingOrigin.imported ||
+            recording.status != RecordingStatus.ready) {
+          throw const FormatException('Недопустимый результат импорта аудио.');
+        }
+        final Directory source = Directory(
+          p.join(store.paths.audioImport.path, recording.id),
+        );
+        final AudioRecording prepared = await RecordingFiles.read(source);
+        if (prepared.id != recording.id ||
+            prepared.audioFileName != recording.audioFileName ||
+            prepared.origin != RecordingOrigin.imported ||
+            prepared.status != RecordingStatus.ready ||
+            prepared.durationMs != recording.durationMs ||
+            !prepared.createdAt.isAtSameMomentAs(recording.createdAt) ||
+            await FileSystemEntity.type(
+                  p.join(source.path, prepared.audioFileName),
+                  followLinks: false,
+                ) !=
+                FileSystemEntityType.file) {
+          throw const FormatException(
+            'Подготовленный аудиофайл отсутствует или изменён.',
+          );
+        }
+        final Directory destination = _folder(files, recording.id);
+        await destination.parent.create(recursive: true);
+        if (await FileSystemEntity.type(destination.path, followLinks: false) !=
+            FileSystemEntityType.notFound) {
+          throw const FormatException(
+            'Запись с таким идентификатором уже существует.',
+          );
+        }
+        await source.rename(destination.path);
+      });
+
   Future<AudioRecording> rename(
     AudioRecording recording,
     String title,

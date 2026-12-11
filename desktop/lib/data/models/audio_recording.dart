@@ -1,8 +1,11 @@
 import 'dart:convert';
 
+import 'package:path/path.dart' as p;
 import 'package:veles_desktop/data/models/recording_file_name.dart';
 
 enum RecordingStatus { ready, interrupted, failed }
+
+enum RecordingOrigin { capture, imported }
 
 class AudioRecording {
   const AudioRecording({
@@ -10,7 +13,8 @@ class AudioRecording {
     required this.createdAt,
     required this.durationMs,
     required this.status,
-    required this.microphoneName,
+    this.microphoneName,
+    this.origin = RecordingOrigin.capture,
     this.warning,
     this.audioFileName = RecordingFileName.defaultWav,
   });
@@ -19,10 +23,13 @@ class AudioRecording {
   final DateTime createdAt;
   final int durationMs;
   final RecordingStatus status;
-  final String microphoneName;
+  final String? microphoneName;
+  final RecordingOrigin origin;
   final String? warning;
   final String audioFileName;
-  String get title => RecordingFileName.title(audioFileName);
+  String get title => origin == RecordingOrigin.imported
+      ? p.basenameWithoutExtension(audioFileName)
+      : RecordingFileName.title(audioFileName);
 
   AudioRecording withFileName(String value) => AudioRecording(
     id: id,
@@ -30,6 +37,7 @@ class AudioRecording {
     durationMs: durationMs,
     status: status,
     microphoneName: microphoneName,
+    origin: origin,
     warning: warning,
     audioFileName: value,
   );
@@ -40,6 +48,7 @@ class AudioRecording {
     'durationMs': durationMs,
     'status': status.name,
     'microphoneName': microphoneName,
+    'origin': origin.name,
     'warning': warning,
     'audioFileName': audioFileName,
   };
@@ -58,8 +67,14 @@ class AudioRecording {
       'createdAt': final String date,
       'durationMs': final int duration,
       'status': final String status,
-      'microphoneName': final String microphone,
     }) {
+      final Object? microphone = value['microphoneName'];
+      final Object? source = value['origin'];
+      final RecordingOrigin? origin = source == null
+          ? RecordingOrigin.capture
+          : RecordingOrigin.values
+                .where((item) => item.name == source)
+                .firstOrNull;
       final DateTime? created = DateTime.tryParse(date);
       final RecordingStatus? state = RecordingStatus.values
           .where((RecordingStatus item) => item.name == status)
@@ -70,15 +85,19 @@ class AudioRecording {
           created != null &&
           duration >= 0 &&
           state != null &&
+          origin != null &&
+          (microphone is String ||
+              (origin == RecordingOrigin.imported && microphone == null)) &&
           (warning == null || warning is String) &&
-          (fileName == null ||
+          ((fileName == null && origin == RecordingOrigin.capture) ||
               (fileName is String && RecordingFileName.valid(fileName)))) {
         return AudioRecording(
           id: id,
           createdAt: created,
           durationMs: duration,
           status: state,
-          microphoneName: microphone,
+          microphoneName: microphone is String ? microphone : null,
+          origin: origin,
           warning: warning as String?,
           audioFileName: fileName is String
               ? fileName

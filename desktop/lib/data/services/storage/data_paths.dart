@@ -15,6 +15,7 @@ class DataPaths {
   Directory get data => Directory(p.join(root.path, 'data'));
   Directory get files => Directory(p.join(data.path, filesName));
   Directory get recordingWork => Directory(p.join(root.path, 'recording-work'));
+  Directory get audioImport => Directory(p.join(root.path, 'audio-import'));
   Directory get backups => Directory(p.join(root.path, 'backups'));
   Directory get incoming => Directory(p.join(root.path, '.restore-new'));
   Directory get previous => Directory(p.join(root.path, '.restore-old'));

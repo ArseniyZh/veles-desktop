@@ -3,6 +3,7 @@ import 'package:veles_desktop/data/models/audio_source.dart';
 import 'package:veles_desktop/data/models/recording_snapshot.dart';
 import 'package:veles_desktop/data/services/recording/audio_channel.dart';
 import 'package:veles_desktop/data/models/audio_recording.dart';
+import 'package:veles_desktop/data/models/recording_file_name.dart';
 
 class RecordingNative {
   const RecordingNative();
@@ -24,6 +25,17 @@ class RecordingNative {
   Future<void> configure(String root) =>
       _channel.invokeMethod<void>('configure', {'root': root});
   Future<void> activate() => _channel.invokeMethod<void>('activate');
+  Future<AudioRecording?> importAudio() async {
+    final Object? result = await _channel.invokeMethod<Object?>('importAudio', {
+      'extensions': RecordingFileName.extensions.toList(),
+    });
+    return result == null ? null : AudioRecording.fromMap(result);
+  }
+
+  Future<void> finishAudioImport(String id) =>
+      _channel.invokeMethod<void>('finishAudioImport', {'id': id});
+  Future<void> cancelAudioImport() =>
+      _channel.invokeMethod<void>('cancelAudioImport');
   Future<void> start() => _channel.invokeMethod<void>('start');
   Future<void> stop() => _channel.invokeMethod<void>('stop');
   Future<RecordingSnapshot> setSourceEnabled(

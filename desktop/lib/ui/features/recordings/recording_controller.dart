@@ -36,6 +36,20 @@ class RecordingController extends ChangeNotifier {
   List<AudioRecording> recordings = const [];
 
   String? error;
+  String? importError;
+  bool importing = false;
+  bool _importPreparing = false;
+  bool get canImport =>
+      initialized &&
+      !busy &&
+      !importing &&
+      !_closing &&
+      !_disposed &&
+      !transcription.busy &&
+      snapshot.completed == null &&
+      snapshot.phase != CapturePhase.recording &&
+      snapshot.phase != CapturePhase.preparing &&
+      snapshot.phase != CapturePhase.finalizing;
   bool initialized = false;
   bool busy = false;
   Timer? _timer;
@@ -177,6 +191,65 @@ class RecordingController extends ChangeNotifier {
     await Future.wait([preparation, analysis, transcription.load(item)]);
   }
 
+  Future<AudioRecording?> importAudio() async {
+    if (!canImport) return null;
+    AudioRecording? added;
+    await _perform(() async {
+      importing = true;
+      importError = null;
+      _importPreparing = true;
+      _notifyState();
+      AudioRecording? prepared;
+      try {
+        prepared = await native.importAudio();
+        _importPreparing = false;
+        if (prepared == null || _closing || _disposed) return;
+        await repository.publishImport(prepared);
+        added = prepared;
+        if (!_disposed) recordings = await repository.list();
+      } catch (failure, stack) {
+        _handleImportFailure(failure, stack);
+      } finally {
+        _importPreparing = false;
+        try {
+          if (prepared != null) {
+            await native.finishAudioImport(prepared.id);
+          } else {
+            await native.cancelAudioImport();
+          }
+        } catch (failure, stack) {
+          _handleImportFailure(failure, stack);
+        }
+        importing = false;
+        _notifyState();
+      }
+    });
+    return added;
+  }
+
+  void _handleImportFailure(Object failure, StackTrace stack) {
+    if (_closing ||
+        _disposed ||
+        (failure is PlatformException && failure.code == 'cancelled')) {
+      return;
+    }
+    if (!(failure is PlatformException && failure.code == 'audio_import')) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: failure,
+          stack: stack,
+          library: 'Veles',
+          context: ErrorDescription('при добавлении аудио'),
+        ),
+      );
+    }
+    // Ошибка очистки не должна заменять исходную причину отказа.
+    importError ??=
+        failure is PlatformException && failure.code == 'audio_import'
+        ? failure.message ?? 'Не удалось добавить аудио.'
+        : 'Не удалось сохранить аудио в библиотеку. Повторите попытку.';
+  }
+
   Future<void> togglePlayer(AudioRecording item) async {
     if (_disposed || _closing || busy) {
       return;
@@ -246,10 +319,11 @@ class RecordingController extends ChangeNotifier {
   Future<void> _quit() async {
     _closing = true;
     _timer?.cancel();
-    while (_polling || busy) {
-      await Future<void>.delayed(const Duration(milliseconds: 25));
-    }
     try {
+      if (_importPreparing) await native.cancelAudioImport();
+      while (_polling || busy) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
       await transcription.close();
       await playback.pause();
       await waveform.cancel();
@@ -281,6 +355,23 @@ class RecordingController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    if (_importPreparing) {
+      unawaited(
+        native.cancelAudioImport().catchError((
+          Object failure,
+          StackTrace stack,
+        ) {
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: failure,
+              stack: stack,
+              library: 'Veles',
+              context: ErrorDescription('при отмене импорта аудио'),
+            ),
+          );
+        }),
+      );
+    }
     native.onQuit(null);
     _timer?.cancel();
     playback.dispose();

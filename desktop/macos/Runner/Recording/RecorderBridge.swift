@@ -16,6 +16,7 @@ final class RecorderBridge: NSObject {
   private let playback = AudioPlayback()
   private let waveform = WaveformExtractor()
   private let transcription = TranscriptionService()
+  private let audioImport = AudioImportService()
   private let models = ModelPreparationService()
   private var quitTask: Task<Void, Never>?
   private var quitting = false
@@ -34,6 +35,9 @@ final class RecorderBridge: NSObject {
         do { result(try await self.handle(call)) } catch is CancellationError {
           result(
             FlutterError(code: "cancelled", message: "Операция отменена.", details: nil))
+        } catch let failure as AudioImportFailure {
+          result(
+            FlutterError(code: "audio_import", message: failure.localizedDescription, details: nil))
         } catch let failure as ModelPreparationFailure {
           result(FlutterError(code: "models_" + failure.rawValue, message: nil, details: nil))
         } catch {
@@ -100,12 +104,29 @@ final class RecorderBridge: NSObject {
     case "configure":
       guard let path = arguments["root"] as? String else { throw RecordingError.invalidSession }
       try session.configure(root: URL(fileURLWithPath: path, isDirectory: true))
+      try audioImport.configure(
+        root: URL(fileURLWithPath: path).deletingLastPathComponent()
+          .appendingPathComponent("audio-import", isDirectory: true))
       try transcription.configure(
         root: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(
           "transcription-work", isDirectory: true))
       waveform.configure(
         cache: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(
           "waveform-cache", isDirectory: true))
+      return nil
+    case "importAudio":
+      guard !quitting, models.ready, session.completed == nil,
+        session.phase == .idle || session.phase == .failed, let window,
+        let extensions = arguments["extensions"] as? [String]
+      else { throw RecordingError.invalidSession }
+      defer { refresh() }
+      return try await audioImport.choose(window: window, extensions: Set(extensions))?.channelValue
+    case "finishAudioImport":
+      guard let id = arguments["id"] as? String else { throw RecordingError.invalidSession }
+      try audioImport.finish(id: id)
+      return nil
+    case "cancelAudioImport":
+      try await audioImport.cancel()
       return nil
     case "activate":
       guard models.ready, !quitting else {
@@ -158,6 +179,7 @@ final class RecorderBridge: NSObject {
       try transcription.reveal(path: path)
       return nil
     case "start":
+      guard !audioImport.isBusy else { throw RecordingError.audio("Дождитесь добавления аудио.") }
       guard models.ready, !quitting else {
         throw RecordingError.audio("Сначала подготовьте модели.")
       }
@@ -224,6 +246,7 @@ final class RecorderBridge: NSObject {
         window?.isVisible == true && window?.isMiniaturized == false && !NSApp.isHidden
       return state
     case "finishQuit":
+      try await audioImport.cancel()
       await models.cancel()
       waveform.cancel()
       playback.close()
@@ -235,7 +258,7 @@ final class RecorderBridge: NSObject {
   }
 
   private func toggleRecording() async throws {
-    guard models.ready, !quitting else { return }
+    guard models.ready, !quitting, !audioImport.isBusy else { return }
     if session.phase == .recording {
       try await session.stop(reason: nil)
     } else {
@@ -260,7 +283,7 @@ final class RecorderBridge: NSObject {
   private func refresh() {
     let levels = session.levels
     let state = RecordingMenuState(
-      ready: session.isReady && models.ready, phase: session.phase,
+      ready: session.isReady && models.ready && !audioImport.isBusy, phase: session.phase,
       elapsedSeconds: session.elapsedMs / 1000,
       systemLevel: levels.0, microphoneLevel: levels.1, message: session.message,
       hasPendingRecording: session.completed != nil,

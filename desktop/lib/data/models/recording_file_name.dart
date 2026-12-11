@@ -7,7 +7,7 @@ abstract final class RecordingFileName {
   static const defaultWav = '$defaultTitle.wav';
   static const legacy = 'recording.m4a';
   static const maximumBytes = 255;
-  static const extensions = {'.wav', '.m4a'};
+  static const extensions = {'.wav', '.mp3', '.m4a', '.aac', '.flac'};
   static final _forbidden = RegExp(r'[\\/:\x00-\x1f\x7f]');
 
   static String title(String fileName) =>

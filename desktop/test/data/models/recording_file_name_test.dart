@@ -3,6 +3,30 @@ import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/models/recording_file_name.dart';
 
 void main() {
+  for (final String extension in RecordingFileName.extensions) {
+    test('imported $extension keeps its name and origin after renaming', () {
+      final AudioRecording imported = AudioRecording(
+        id: 'a2222222-2222-4222-8222-222222222222',
+        createdAt: DateTime.utc(2026),
+        durationMs: 1000,
+        status: RecordingStatus.ready,
+        origin: RecordingOrigin.imported,
+        audioFileName: 'recording$extension',
+      );
+      final AudioRecording restored = AudioRecording.fromMap(imported.toMap());
+      expect(restored.title, 'recording');
+      expect(restored.microphoneName, isNull);
+      final AudioRecording renamed = restored.withFileName(
+        RecordingFileName.renamed(restored.audioFileName, 'Встреча'),
+      );
+      expect(renamed.audioFileName, 'Встреча$extension');
+      expect(renamed.origin, RecordingOrigin.imported);
+      expect(
+        RecordingFileName.valid('Встреча${extension.toUpperCase()}'),
+        isTrue,
+      );
+    });
+  }
   test('new and legacy file names display the default title', () {
     expect(
       RecordingFileName.title(RecordingFileName.defaultWav),
@@ -65,6 +89,10 @@ void main() {
     };
     final AudioRecording old = AudioRecording.fromMap(legacy);
     expect(old.audioFileName, 'recording.m4a');
+    expect(
+      () => AudioRecording.fromMap({...legacy, 'origin': 'imported'}),
+      throwsFormatException,
+    );
     final AudioRecording renamed = old.withFileName('Встреча.m4a');
     expect(
       AudioRecording.fromMap(renamed.toMap()).audioFileName,

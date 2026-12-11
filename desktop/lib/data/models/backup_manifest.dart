@@ -31,16 +31,14 @@ class BackupFileEntry {
 
 class BackupManifest {
   const BackupManifest({
-    required this.schemaVersion,
     required this.appVersion,
     required this.createdAt,
     required this.files,
   });
 
-  static const formatVersion = 1;
+  static const formatVersion = 2;
   static const fileName = 'manifest.json';
 
-  final int schemaVersion;
   final String appVersion;
   final DateTime createdAt;
   final List<BackupFileEntry> files;
@@ -49,16 +47,14 @@ class BackupManifest {
     if (value
         case {
           'formatVersion': formatVersion,
-          'schemaVersion': final int schema,
           'appVersion': final String app,
           'createdAt': final String date,
           'files': final List<Object?> entries,
         }
-        when schema > 0 && app.isNotEmpty) {
+        when app.isNotEmpty) {
       final DateTime? createdAt = DateTime.tryParse(date);
       if (createdAt != null && createdAt.isUtc) {
         return BackupManifest(
-          schemaVersion: schema,
           appVersion: app,
           createdAt: createdAt,
           files: List<BackupFileEntry>.unmodifiable(
@@ -72,7 +68,6 @@ class BackupManifest {
 
   Map<String, Object> toJson() => <String, Object>{
     'formatVersion': formatVersion,
-    'schemaVersion': schemaVersion,
     'appVersion': appVersion,
     'createdAt': createdAt.toUtc().toIso8601String(),
     'files': files.map((BackupFileEntry entry) => entry.toJson()).toList(),

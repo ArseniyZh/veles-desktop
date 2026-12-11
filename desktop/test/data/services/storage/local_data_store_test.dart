@@ -3,14 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:veles_desktop/data/models/backup_limits.dart';
 import 'package:veles_desktop/data/models/backup_manifest.dart';
-import 'package:veles_desktop/data/services/storage/app_database.dart';
+import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/services/storage/backup_archive.dart';
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
-import 'package:veles_desktop/data/services/storage/database_snapshot.dart';
 import 'package:veles_desktop/data/services/storage/local_data_store.dart';
 import 'package:veles_desktop/data/services/storage/storage_exception.dart';
 
@@ -45,29 +45,26 @@ void main() {
     await sandbox.delete(recursive: true);
   });
 
-  test('creates versioned storage and preserves data across reopen', () async {
+  test('creates file storage and preserves data across reopen', () async {
     final LocalDataStore store = await open();
-    await store.withData((AppDatabase db, Directory files) async {
+    await store.withFiles((Directory files) async {
       await File(p.join(files.path, 'note.txt')).writeAsString('persistent');
-      expect(
-        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
-          'user_version',
-        ),
-        AppDatabase.currentVersion,
-      );
     });
     await store.close();
     final LocalDataStore reopened = await open();
-    await reopened.withData((AppDatabase db, Directory files) async {
-      expect(
-        await File(p.join(files.path, 'note.txt')).readAsString(),
-        'persistent',
-      );
-      expect(
-        await DatabaseSnapshot.inspect(paths.database),
-        AppDatabase.currentVersion,
-      );
-    });
+    expect(
+      await reopened.withFiles(
+        (Directory files) =>
+            File(p.join(files.path, 'note.txt')).readAsString(),
+      ),
+      'persistent',
+    );
+    expect(
+      (await paths.data.list().toList()).map(
+        (FileSystemEntity entry) => p.basename(entry.path),
+      ),
+      ['files'],
+    );
   });
 
   test('rejects concurrent ownership and releases lock on close', () async {
@@ -97,25 +94,29 @@ void main() {
   });
 
   test(
-    'does not recreate a missing database in an existing data directory',
+    'does not recreate a missing files directory in existing storage',
     () async {
       final LocalDataStore store = await open();
       final File attachment = File(p.join(paths.files.path, 'keep.txt'));
       await attachment.writeAsString('existing data');
       await store.close();
-      await paths.database.delete();
+      await paths.files.rename(p.join(paths.root.path, 'preserved-files'));
       await expectLater(
         open(),
         throwsA(
           isA<StorageException>().having(
             (StorageException error) => error.failure,
             'failure',
-            StorageFailure.invalidDatabase,
+            StorageFailure.invalidData,
           ),
         ),
       );
-      expect(await paths.database.exists(), isFalse);
-      expect(await attachment.readAsString(), 'existing data');
+      expect(await paths.files.exists(), isFalse);
+      expect(
+        await File(p.join(paths.root.path, 'preserved-files', 'keep.txt'))
+            .readAsString(),
+        'existing data',
+      );
     },
   );
 
@@ -151,7 +152,7 @@ void main() {
     'exports and restores into another installation with a safety copy',
     () async {
       final LocalDataStore source = await open();
-      await source.withData((AppDatabase db, Directory files) async {
+      await source.withFiles((Directory files) async {
         final File recording = File(
           p.join(files.path, 'recordings', 'call.wav'),
         );
@@ -161,10 +162,9 @@ void main() {
       final File dump = File(p.join(sandbox.path, 'transfer.zip'));
       final BackupManifest manifest = await source.exportTo(dump);
       expect(manifest.appVersion, '0.1.0+1');
-      expect(
-        manifest.files.map((BackupFileEntry e) => e.path),
-        containsAll(<String>['history.sqlite', 'files/recordings/call.wav']),
-      );
+      expect(manifest.files.map((BackupFileEntry e) => e.path), [
+        'files/recordings/call.wav',
+      ]);
       expect(
         manifest.files.any(
           (BackupFileEntry e) => e.path.startsWith('backups/'),
@@ -177,7 +177,7 @@ void main() {
         Directory(p.join(sandbox.path, 'target')),
       );
       final LocalDataStore target = await open(at: targetPaths);
-      await target.withData((AppDatabase db, Directory files) async {
+      await target.withFiles((Directory files) async {
         await File(p.join(files.path, 'old.txt'))
             .writeAsString('previous installation');
       });
@@ -212,34 +212,21 @@ void main() {
     },
   );
 
-  test('snapshot includes committed WAL data', () async {
-    final LocalDataStore store = await open();
-    await store.withData((AppDatabase db, Directory files) async {
-      await db.customStatement('PRAGMA journal_mode = WAL');
-      await db.customStatement(
-        'CREATE TABLE snapshot_fixture (value TEXT NOT NULL)',
-      );
-      await db.customStatement(
-        'INSERT INTO snapshot_fixture VALUES (?)',
-        <Object?>['committed'],
-      );
-    });
-    final File snapshot = File(p.join(sandbox.path, 'snapshot.sqlite'));
-    await DatabaseSnapshot.create(paths.database, snapshot);
-    await store.close();
-    final AppDatabase copy = AppDatabase.open(snapshot);
-    try {
-      expect(
-        (await copy
-                .customSelect('SELECT value FROM snapshot_fixture')
-                .getSingle())
-            .read<String>('value'),
-        'committed',
-      );
-    } finally {
-      await copy.close();
-    }
-  });
+  test(
+    'empty library exports and restores without a persistent index',
+    () async {
+      final LocalDataStore store = await open();
+      final File dump = File(p.join(sandbox.path, 'empty.zip'));
+      final BackupManifest manifest = await store.exportTo(dump);
+      expect(manifest.files, isEmpty);
+      expect(manifest.toJson().containsKey('schemaVersion'), isFalse);
+      await File(p.join(paths.files.path, 'later.txt')).writeAsString('remove');
+      await store.restoreFrom(dump);
+      expect(await paths.files.list().isEmpty, isTrue);
+      await store.close();
+      await open();
+    },
+  );
 
   test(
     'serializes backup with writes and close waits for active operations',
@@ -247,10 +234,7 @@ void main() {
       final LocalDataStore store = await open();
       final Completer<void> started = Completer<void>();
       final Completer<void> release = Completer<void>();
-      final Future<void> writing = store.withData((
-        AppDatabase db,
-        Directory files,
-      ) async {
+      final Future<void> writing = store.withFiles((Directory files) async {
         started.complete();
         await release.future;
         await File(p.join(files.path, 'queued.txt')).writeAsString('finished');
@@ -268,7 +252,7 @@ void main() {
       );
       await closing;
       expect(
-        () => store.withData((AppDatabase db, Directory files) async {}),
+        () => store.withFiles((Directory files) async {}),
         throwsA(isA<StorageException>()),
       );
     },
@@ -277,15 +261,13 @@ void main() {
   test('failed operations do not poison the queue', () async {
     final LocalDataStore store = await open();
     await expectLater(
-      store.withData<void>((AppDatabase db, Directory files) async {
+      store.withFiles<void>((Directory files) async {
         throw StateError('operation failed');
       }),
       throwsStateError,
     );
     expect(
-      await store.withData(
-        (AppDatabase db, Directory files) async => files.path,
-      ),
+      await store.withFiles((Directory files) async => files.path),
       paths.files.path,
     );
   });
@@ -298,46 +280,35 @@ void main() {
     await store.exportTo(dump);
     await note.writeAsString('before restore');
     final Future<BackupManifest> restoring = store.restoreFrom(dump);
-    final Future<String> reading = store.withData(
-      (AppDatabase db, Directory files) =>
-          File(p.join(files.path, 'note.txt')).readAsString(),
+    final Future<String> reading = store.withFiles(
+      (Directory files) => File(p.join(files.path, 'note.txt')).readAsString(),
     );
     await restoring;
     expect(await reading, 'from backup');
   });
 
-  test('does not replace corrupt or newer databases on startup', () async {
-    final LocalDataStore store = await open();
-    await store.withData((AppDatabase db, Directory files) async {
-      await db.customStatement('PRAGMA user_version = 999');
-    });
-    await store.close();
-    final List<int> original = await paths.database.readAsBytes();
-    await expectLater(
-      open(),
-      throwsA(
-        isA<StorageException>().having(
-          (StorageException e) => e.failure,
-          'failure',
-          StorageFailure.incompatibleVersion,
-        ),
-      ),
-    );
-    expect(await paths.database.readAsBytes(), original);
-    await paths.database.writeAsString('broken sqlite');
-    await expectLater(open(), throwsA(isA<Exception>()));
-    expect(await paths.database.readAsString(), 'broken sqlite');
-  });
+  test(
+    'rejects a linked files directory and releases ownership after failure',
+    () async {
+      final LocalDataStore store = await open();
+      await store.close();
+      final Directory moved = await paths.files.rename(
+        p.join(paths.root.path, 'moved-files'),
+      );
+      await Link(paths.files.path).create(moved.path);
+      await expectLater(open(), throwsA(isA<StorageException>()));
+      await Link(paths.files.path).delete();
+      await moved.rename(paths.files.path);
+      await open();
+    },
+  );
 
   test('rejects corrupt ZIP without changing live data', () async {
     final LocalDataStore store = await open();
     final File dump = File(p.join(sandbox.path, 'broken.zip'));
     await dump.writeAsString('not a zip');
     await expectLater(store.restoreFrom(dump), throwsA(isA<Exception>()));
-    expect(
-      await DatabaseSnapshot.inspect(paths.database),
-      AppDatabase.currentVersion,
-    );
+    expect(await paths.files.exists(), isTrue);
     expect(await paths.incoming.exists(), isFalse);
     expect(await paths.backups.list().isEmpty, isTrue);
   });
@@ -347,20 +318,23 @@ void main() {
     () async {
       final LocalDataStore store = await open();
       final File dump = File(p.join(sandbox.path, 'tampered.zip'));
+      await File(p.join(paths.files.path, 'note.txt'))
+          .writeAsString('original');
       await store.exportTo(dump);
       await _rewriteArchive(dump, (Archive archive) {
-        final ArchiveFile old = archive.findFile('history.sqlite')!;
+        final ArchiveFile old = archive.findFile('files/note.txt')!;
         final List<int> bytes = List<int>.from(old.content);
         bytes[bytes.length - 1] ^= 1;
-        archive.addFile(ArchiveFile.bytes('history.sqlite', bytes));
+        archive.addFile(ArchiveFile.bytes('files/note.txt', bytes));
       });
       await expectLater(
         store.restoreFrom(dump),
         throwsA(isA<StorageException>()),
       );
       final List<int> original = await dump.readAsBytes();
-      await store.withData((AppDatabase db, Directory files) async {
-        await Link(p.join(files.path, 'link')).create(paths.database.path);
+      await store.withFiles((Directory files) async {
+        await Link(p.join(files.path, 'link'))
+            .create(p.join(paths.files.path, 'note.txt'));
       });
       await expectLater(store.exportTo(dump), throwsA(isA<StorageException>()));
       expect(await dump.readAsBytes(), original);
@@ -378,7 +352,7 @@ void main() {
         ),
       );
       final Map<String, Object> json = original.toJson()
-        ..['schemaVersion'] = 999;
+        ..['formatVersion'] = 999;
       archive.addFile(
         ArchiveFile.bytes(
           BackupManifest.fileName,
@@ -396,11 +370,107 @@ void main() {
         ),
       ),
     );
-    expect(
-      await DatabaseSnapshot.inspect(paths.database),
-      AppDatabase.currentVersion,
-    );
+    expect(await paths.files.exists(), isTrue);
   });
+
+  test(
+    'rejects the previous backup format without replacing live files',
+    () async {
+      final LocalDataStore store = await open();
+      final File note = File(p.join(paths.files.path, 'keep.txt'));
+      await note.writeAsString('keep');
+      final File dump = File(p.join(sandbox.path, 'previous-format.zip'));
+      await store.exportTo(dump);
+      await _rewriteArchive(dump, (Archive archive) {
+        final BackupManifest original = BackupManifest.fromJson(
+          jsonDecode(
+            utf8.decode(archive.findFile(BackupManifest.fileName)!.content),
+          ),
+        );
+        archive.addFile(
+          ArchiveFile.bytes(
+            BackupManifest.fileName,
+            utf8.encode(
+              jsonEncode({
+                ...original.toJson(),
+                'formatVersion': 1,
+                'schemaVersion': 3,
+              }),
+            ),
+          ),
+        );
+      });
+      await expectLater(store.restoreFrom(dump), throwsFormatException);
+      expect(await note.readAsString(), 'keep');
+      expect(await paths.backups.list().isEmpty, isTrue);
+    },
+  );
+
+  for (final String name in [
+    'session.json',
+    '.transcript.json',
+    '.transcript-pending.json',
+    '.rename-session.json',
+  ]) {
+    test(
+      'rejects malformed $name even when the archive digests match',
+      () async {
+        final LocalDataStore store = await open();
+        final AudioRecording item = AudioRecording(
+          id: 'a2222222-2222-4222-8222-222222222222',
+          createdAt: DateTime.utc(2026),
+          durationMs: 2000,
+          status: RecordingStatus.ready,
+          microphoneName: 'Mic',
+        );
+        final Directory folder = Directory(
+          p.join(paths.files.path, 'recordings', item.id),
+        );
+        await folder.create(recursive: true);
+        final File session = File(p.join(folder.path, 'session.json'));
+        final String original = jsonEncode(item.toMap());
+        await session.writeAsString(original);
+        await File(p.join(folder.path, item.audioFileName))
+            .writeAsBytes([1, 2, 3]);
+        final File dump = File(p.join(sandbox.path, 'invalid-metadata.zip'));
+        await store.exportTo(dump);
+        await _rewriteArchive(dump, (Archive archive) {
+          final String path = 'files/recordings/${item.id}/$name';
+          final List<int> bytes = utf8.encode('{broken');
+          final BackupManifest previous = BackupManifest.fromJson(
+            jsonDecode(
+              utf8.decode(archive.findFile(BackupManifest.fileName)!.content),
+            ),
+          );
+          final BackupManifest updated = BackupManifest(
+            appVersion: previous.appVersion,
+            createdAt: previous.createdAt,
+            files: [
+              ...previous.files.where(
+                (BackupFileEntry entry) => entry.path != path,
+              ),
+              BackupFileEntry(
+                path: path,
+                bytes: bytes.length,
+                sha256: crypto.sha256.convert(bytes).toString(),
+              ),
+            ],
+          );
+          archive.addFile(ArchiveFile.bytes(path, bytes));
+          archive.addFile(
+            ArchiveFile.bytes(
+              BackupManifest.fileName,
+              utf8.encode(jsonEncode(updated.toJson())),
+            ),
+          );
+        });
+        await expectLater(store.restoreFrom(dump), throwsFormatException);
+        expect(await session.readAsString(), original);
+        expect(await paths.incoming.exists(), isFalse);
+        expect(await paths.backups.list().isEmpty, isTrue);
+      },
+    );
+  }
 
   for (final String name in <String>[
     '../escape',
@@ -444,6 +514,8 @@ void main() {
   test('enforces import size limits before replacing data', () async {
     final LocalDataStore source = await open();
     final File dump = File(p.join(sandbox.path, 'large.zip'));
+    await File(p.join(paths.files.path, 'large.txt'))
+        .writeAsString('large payload');
     await source.exportTo(dump);
     await source.close();
     final LocalDataStore restricted = await open(
@@ -459,19 +531,16 @@ void main() {
         ),
       ),
     );
-    expect(
-      await DatabaseSnapshot.inspect(paths.database),
-      AppDatabase.currentVersion,
-    );
+    expect(await paths.files.exists(), isTrue);
   });
 
-  test('cannot export over working database', () async {
+  test('cannot export over working files', () async {
     final LocalDataStore store = await open();
-    await expectLater(store.exportTo(paths.database), throwsArgumentError);
-    expect(
-      await DatabaseSnapshot.inspect(paths.database),
-      AppDatabase.currentVersion,
+    await expectLater(
+      store.exportTo(File(p.join(paths.files.path, 'note.txt'))),
+      throwsArgumentError,
     );
+    expect(await paths.files.exists(), isTrue);
   });
 
   test('keeps working data when the pre-restore safety copy fails', () async {
@@ -479,7 +548,7 @@ void main() {
     final File dump = File(p.join(sandbox.path, 'valid.zip'));
     await store.exportTo(dump);
     final Link unsupported = Link(p.join(paths.files.path, 'keep-link'));
-    await unsupported.create(paths.database.path);
+    await unsupported.create(p.join(paths.files.path, 'note.txt'));
     await expectLater(
       store.restoreFrom(dump),
       throwsA(isA<StorageException>()),
@@ -488,9 +557,7 @@ void main() {
     expect(await paths.restoreMarker.exists(), isFalse);
     expect(await paths.incoming.exists(), isFalse);
     expect(
-      await store.withData(
-        (AppDatabase db, Directory files) async => files.path,
-      ),
+      await store.withFiles((Directory files) async => files.path),
       paths.files.path,
     );
   });
@@ -508,12 +575,58 @@ void main() {
         store.restoreFrom(dump),
         throwsA(isA<StorageException>()),
       );
-      expect(
-        await DatabaseSnapshot.inspect(paths.database),
-        AppDatabase.currentVersion,
-      );
+      expect(await paths.files.exists(), isTrue);
     },
   );
+
+  for (final String conflict in ['deletion', 'rename']) {
+    test(
+      'rejects a conflicting $conflict journal before replacing working data',
+      () async {
+        final LocalDataStore store = await open();
+        final File note = File(p.join(paths.files.path, 'keep.txt'));
+        await note.writeAsString('keep');
+        final Directory payload = await Directory(
+          p.join(sandbox.path, 'payload'),
+        ).create();
+        final AudioRecording item = AudioRecording(
+          id: 'a2222222-2222-4222-8222-222222222222',
+          createdAt: DateTime.utc(2026),
+          durationMs: 2000,
+          status: RecordingStatus.ready,
+          microphoneName: 'Mic',
+        );
+        final Directory folder = await Directory(
+          p.join(payload.path, 'files', 'recordings', item.id),
+        ).create(recursive: true);
+        await File(p.join(folder.path, 'session.json'))
+            .writeAsString(jsonEncode(item.toMap()));
+        await File(p.join(folder.path, item.audioFileName))
+            .writeAsBytes([1, 2, 3]);
+        if (conflict == 'deletion') {
+          await Directory(p.join(folder.parent.path, '.${item.id}.deleting'))
+              .create();
+          // Пустые каталоги ZIP не сохраняет; файл оставляет журнал в архиве.
+          await File(
+            p.join(folder.parent.path, '.${item.id}.deleting', 'partial'),
+          ).writeAsString('pending');
+        } else {
+          final AudioRecording updated = item.withFileName('Встреча.wav');
+          await File(p.join(folder.path, '.rename-session.json'))
+              .writeAsString(jsonEncode(updated.toMap()));
+          await File(p.join(folder.path, updated.audioFileName))
+              .writeAsBytes([4, 5]);
+        }
+        final File dump = File(p.join(sandbox.path, 'conflicting.zip'));
+        await const BackupArchive().create(payload, dump, appVersion: 'test');
+        await expectLater(store.restoreFrom(dump), throwsFormatException);
+        expect(await note.readAsString(), 'keep');
+        expect(await paths.restoreMarker.exists(), isFalse);
+        expect(await paths.incoming.exists(), isFalse);
+        expect(await paths.backups.list().isEmpty, isTrue);
+      },
+    );
+  }
 
   test('rejects paths differing only in case', () async {
     final LocalDataStore store = await open();

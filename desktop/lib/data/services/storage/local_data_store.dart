@@ -4,16 +4,15 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:veles_desktop/data/models/backup_limits.dart';
 import 'package:veles_desktop/data/models/backup_manifest.dart';
-import 'package:veles_desktop/data/services/storage/app_database.dart';
 import 'package:veles_desktop/data/services/storage/backup_archive.dart';
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
-import 'package:veles_desktop/data/services/storage/database_snapshot.dart';
+import 'package:veles_desktop/data/services/storage/recording_files.dart';
 import 'package:veles_desktop/data/services/storage/restore_transaction.dart';
 import 'package:veles_desktop/data/services/storage/storage_exception.dart';
 import 'package:veles_desktop/data/services/storage/storage_lock.dart';
 
-/// Владелец базы и файлов. Все операции с ними проходят через одну очередь;
-/// соединение и файловые дескрипторы нельзя сохранять за пределами callback.
+/// Владелец файлов. Все операции проходят через одну очередь;
+/// файловые дескрипторы нельзя сохранять за пределами callback.
 class LocalDataStore {
   LocalDataStore._(this.paths, this.appVersion, this._lock, this._archive);
 
@@ -21,7 +20,6 @@ class LocalDataStore {
   final String appVersion;
   final StorageLock _lock;
   final BackupArchive _archive;
-  AppDatabase? _database;
   Future<void> _pending = Future<void>.value();
   Future<void>? _closeFuture;
 
@@ -41,20 +39,23 @@ class LocalDataStore {
     try {
       await RestoreTransaction(paths).recover();
       await paths.removeAbandonedSnapshots();
-      if (await paths.data.exists() && !await paths.database.exists()) {
+      final FileSystemEntityType dataType = await FileSystemEntity.type(
+        paths.data.path,
+        followLinks: false,
+      );
+      if (dataType != FileSystemEntityType.notFound &&
+          (dataType != FileSystemEntityType.directory ||
+              await FileSystemEntity.type(
+                    paths.files.path,
+                    followLinks: false,
+                  ) !=
+                  FileSystemEntityType.directory)) {
         throw const StorageException(
-          StorageFailure.invalidDatabase,
-          'The database is missing from an existing data directory.',
+          StorageFailure.invalidData,
+          'Каталог пользовательских файлов отсутствует или повреждён.',
         );
       }
       await paths.prepareData();
-      if (await paths.database.exists()) {
-        final int version = await DatabaseSnapshot.inspect(paths.database);
-        if (version < AppDatabase.currentVersion) {
-          await store._export(store._backupFile('before-migration'));
-        }
-      }
-      await store._openDatabase();
       return store;
     } catch (_) {
       // Ошибка запуска не должна оставлять процесс владельцем каталога.
@@ -63,32 +64,16 @@ class LocalDataStore {
     }
   }
 
-  Future<void> _openDatabase() async {
-    final AppDatabase database = AppDatabase.open(paths.database);
-    try {
-      await database.initialize();
-      _database = database;
-    } catch (_) {
-      await database.close();
-      rethrow;
-    }
-  }
-
-  Future<T> withData<T>(
-    Future<T> Function(AppDatabase database, Directory files) operation,
-  ) {
+  Future<T> withFiles<T>(Future<T> Function(Directory files) operation) {
     _ensureAcceptingOperations();
-    return _serialize(() => operation(_requireDatabase(), paths.files));
+    return _serialize(() => operation(paths.files));
   }
 
   /// Готовый архив атомарно заменяет файл назначения. Выбор пути и
   /// подтверждение перезаписи относятся к будущему интерфейсу.
   Future<BackupManifest> exportTo(File destination) {
     _ensureAcceptingOperations();
-    return _serialize(() {
-      _requireDatabase();
-      return _export(destination);
-    });
+    return _serialize(() => _export(destination));
   }
 
   Future<BackupManifest> _export(File destination) async {
@@ -105,14 +90,9 @@ class LocalDataStore {
         DataPaths.snapshotPrefix,
       );
       try {
-        final int version = await _createSnapshot(snapshot);
+        await _createSnapshot(snapshot);
         final File archive = File(p.join(output.path, 'backup.zip'));
-        await _archive.create(
-          snapshot,
-          archive,
-          schemaVersion: version,
-          appVersion: appVersion,
-        );
+        await _archive.create(snapshot, archive, appVersion: appVersion);
         final BackupManifest manifest = await _archive.verify(archive);
         await archive.rename(p.join(parent, p.basename(destination.path)));
         return manifest;
@@ -124,21 +104,13 @@ class LocalDataStore {
     }
   }
 
-  Future<int> _createSnapshot(Directory snapshot) async {
-    final File database = File(p.join(snapshot.path, DataPaths.databaseName));
-    await DatabaseSnapshot.create(paths.database, database);
-    final int version = await DatabaseSnapshot.inspect(database);
+  Future<void> _createSnapshot(Directory snapshot) async {
     final Directory files = Directory(
       p.join(snapshot.path, DataPaths.filesName),
     );
     await files.create();
-    int totalBytes = await database.length();
-    int fileCount = 1;
-    if (totalBytes > _archive.limits.maxFileBytes ||
-        totalBytes > _archive.limits.maxTotalBytes ||
-        fileCount > _archive.limits.maxFiles) {
-      throw const StorageException.backupLimitExceeded();
-    }
+    int totalBytes = 0;
+    int fileCount = 0;
     await for (final FileSystemEntity entity in paths.files.list(
       recursive: true,
       followLinks: false,
@@ -167,14 +139,13 @@ class LocalDataStore {
         throw const StorageException.unsupportedBackupEntry();
       }
     }
-    return version;
+    await RecordingFiles.validate(files);
   }
 
   /// Полностью заменяет историю. Объединение двух хранилищ не выполняется.
   Future<BackupManifest> restoreFrom(File source) {
     _ensureAcceptingOperations();
     return _serialize(() async {
-      final AppDatabase database = _requireDatabase();
       final RestoreTransaction replacement = RestoreTransaction(paths);
       await replacement.recover();
       await paths.incoming.create();
@@ -183,31 +154,17 @@ class LocalDataStore {
           source,
           paths.incoming,
         );
-        final File incomingDatabase = File(
-          p.join(paths.incoming.path, DataPaths.databaseName),
+        final Directory files = Directory(
+          p.join(paths.incoming.path, DataPaths.filesName),
         );
-        final int version = await DatabaseSnapshot.inspect(incomingDatabase);
-        if (version != manifest.schemaVersion) {
-          throw const StorageException(
-            StorageFailure.invalidBackup,
-            'The schema version does not match the manifest.',
-          );
-        }
-        await AppDatabase.prepareFile(incomingDatabase);
-        await Directory(p.join(paths.incoming.path, DataPaths.filesName))
-            .create();
+        await files.create();
+        await RecordingFiles.validate(files);
         await _export(_backupFile('before-restore'));
-        await database.close();
-        _database = null;
         try {
           await replacement.begin();
-          await _openDatabase();
           await replacement.commit();
         } catch (_) {
-          await _database?.close();
-          _database = null;
           await replacement.recover();
-          await _openDatabase();
           rethrow;
         }
         await replacement.recover();
@@ -236,17 +193,6 @@ class LocalDataStore {
     }
   }
 
-  AppDatabase _requireDatabase() {
-    final AppDatabase? database = _database;
-    if (database == null) {
-      throw const StorageException(
-        StorageFailure.closed,
-        'The database is unavailable.',
-      );
-    }
-    return database;
-  }
-
   Future<T> _serialize<T>(Future<T> Function() operation) async {
     final Future<void> previous = _pending;
     final Completer<void> done = Completer<void>();
@@ -260,12 +206,5 @@ class LocalDataStore {
     }
   }
 
-  Future<void> close() => _closeFuture ??= _serialize(() async {
-    try {
-      await _database?.close();
-      _database = null;
-    } finally {
-      await _lock.release();
-    }
-  });
+  Future<void> close() => _closeFuture ??= _serialize(_lock.release);
 }

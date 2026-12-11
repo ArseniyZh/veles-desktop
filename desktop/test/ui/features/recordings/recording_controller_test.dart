@@ -224,7 +224,7 @@ void main() {
       expect(controller.waveform.data, isNull);
       expect(calls, contains('forgetWaveform'));
       expect(await Directory(p.dirname(originalPath)).exists(), isFalse);
-      await controller.repository.reconcile();
+      await controller.repository.list();
       expect(await controller.repository.list(), isEmpty);
     });
   }

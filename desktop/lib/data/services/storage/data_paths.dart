@@ -6,7 +6,6 @@ import 'package:path_provider/path_provider.dart';
 class DataPaths {
   DataPaths(this.root);
 
-  static const databaseName = 'history.sqlite';
   static const filesName = 'files';
   static const snapshotPrefix = '.snapshot-';
   static const exportPrefix = '.veles-export-';
@@ -14,7 +13,6 @@ class DataPaths {
   final Directory root;
 
   Directory get data => Directory(p.join(root.path, 'data'));
-  File get database => File(p.join(data.path, databaseName));
   Directory get files => Directory(p.join(data.path, filesName));
   Directory get recordingWork => Directory(p.join(root.path, 'recording-work'));
   Directory get backups => Directory(p.join(root.path, 'backups'));

@@ -2,7 +2,7 @@ enum StorageFailure {
   alreadyOpen,
   closed,
   incompatibleVersion,
-  invalidDatabase,
+  invalidData,
   invalidBackup,
   backupLimitExceeded,
 }

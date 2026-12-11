@@ -70,10 +70,6 @@ class RecordingController extends ChangeNotifier {
       if (_disposed) {
         return;
       }
-      await repository.reconcile();
-      if (_disposed) {
-        return;
-      }
       recordings = await repository.list();
       if (_disposed) {
         return;

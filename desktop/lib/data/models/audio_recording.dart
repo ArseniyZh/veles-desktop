@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:veles_desktop/data/models/recording_file_name.dart';
-import 'package:veles_desktop/data/services/storage/app_database.dart';
 
 enum RecordingStatus { ready, interrupted, failed }
 
@@ -89,14 +88,4 @@ class AudioRecording {
     }
     throw const FormatException('Некорректные сведения о записи.');
   }
-
-  factory AudioRecording.fromRow(Recording row) => AudioRecording(
-    id: row.id,
-    createdAt: row.createdAt,
-    durationMs: row.durationMs,
-    status: RecordingStatus.values.byName(row.status),
-    microphoneName: row.microphoneName,
-    warning: row.warning,
-    audioFileName: row.audioFileName,
-  );
 }

@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:veles_desktop/data/services/storage/app_database.dart';
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
 import 'package:veles_desktop/data/services/storage/local_data_store.dart';
 import 'package:veles_desktop/data/services/storage/restore_transaction.dart';
@@ -18,7 +17,7 @@ void main() {
       paths: paths,
       appVersion: 'test',
     );
-    await store.withData((AppDatabase db, Directory files) async {
+    await store.withFiles((Directory files) async {
       await File(p.join(files.path, 'original.txt')).writeAsString('keep');
     });
     await store.close();

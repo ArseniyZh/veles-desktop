@@ -31,7 +31,6 @@ void main() {
           const BackupArchive().create(
             payload,
             File(p.join(directory.path, 'backup.zip')),
-            schemaVersion: 1,
             appVersion: 'test',
           ),
           throwsA(
@@ -57,7 +56,7 @@ void main() {
       final File archive = File(p.join(directory.path, 'limit.zip'));
       await archive.writeAsBytes(
         ZipEncoder().encode(
-          Archive()..addFile(ArchiveFile.bytes('history.sqlite', <int>[1, 2])),
+          Archive()..addFile(ArchiveFile.bytes('files/limit.bin', <int>[1, 2])),
         ),
       );
       await expectLater(

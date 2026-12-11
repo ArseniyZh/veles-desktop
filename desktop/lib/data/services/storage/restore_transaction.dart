@@ -14,7 +14,7 @@ class RestoreTransaction {
         !await paths.previous.exists() &&
         pending) {
       throw const StorageException(
-        StorageFailure.invalidDatabase,
+        StorageFailure.invalidData,
         'The interrupted restore has no recoverable data directory.',
       );
     }
@@ -25,7 +25,7 @@ class RestoreTransaction {
       } else {
         if (!await paths.data.exists()) {
           throw const StorageException(
-            StorageFailure.invalidDatabase,
+            StorageFailure.invalidData,
             'The committed restore data directory is missing.',
           );
         }

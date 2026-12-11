@@ -7,7 +7,6 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 import 'package:veles_desktop/data/models/backup_limits.dart';
 import 'package:veles_desktop/data/models/backup_manifest.dart';
-import 'package:veles_desktop/data/services/storage/app_database.dart';
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
 import 'package:veles_desktop/data/services/storage/storage_exception.dart';
 
@@ -19,7 +18,6 @@ class BackupArchive {
   Future<BackupManifest> create(
     Directory payload,
     File destination, {
-    required int schemaVersion,
     required String appVersion,
   }) => Isolate.run(() async {
     final List<BackupFileEntry> entries = <BackupFileEntry>[];
@@ -60,7 +58,6 @@ class BackupArchive {
       (BackupFileEntry a, BackupFileEntry b) => a.path.compareTo(b.path),
     );
     final BackupManifest manifest = BackupManifest(
-      schemaVersion: schemaVersion,
       appVersion: appVersion,
       createdAt: DateTime.now().toUtc(),
       files: List<BackupFileEntry>.unmodifiable(entries),
@@ -106,19 +103,18 @@ class BackupArchive {
       if (manifestHeader == null) throw _invalid('Missing backup manifest.');
       final OutputMemoryStream manifestOutput = OutputMemoryStream();
       _entry(manifestHeader).decompress(manifestOutput);
-      final BackupManifest manifest = BackupManifest.fromJson(
-        jsonDecode(utf8.decode(manifestOutput.getBytes())),
+      final Object? decoded = jsonDecode(
+        utf8.decode(manifestOutput.getBytes()),
       );
-      if (manifest.schemaVersion > AppDatabase.currentVersion) {
+      if (decoded case {'formatVersion': final int version}
+          when version > BackupManifest.formatVersion) {
         throw const StorageException(
           StorageFailure.incompatibleVersion,
-          'The backup requires a newer version of Veles.',
+          'Резервная копия требует более новой версии Veles.',
         );
       }
-      if (manifest.files.length != headers.length ||
-          !manifest.files.any(
-            (BackupFileEntry e) => e.path == DataPaths.databaseName,
-          )) {
+      final BackupManifest manifest = BackupManifest.fromJson(decoded);
+      if (manifest.files.length != headers.length) {
         throw _invalid('The backup inventory is incomplete.');
       }
       for (final BackupFileEntry entry in manifest.files) {
@@ -220,8 +216,7 @@ class BackupArchive {
         segments.any(
           (String part) => part.isEmpty || part == '.' || part == '..',
         ) ||
-        (name != DataPaths.databaseName &&
-            !(segments.length > 1 && segments.first == DataPaths.filesName))) {
+        !(segments.length > 1 && segments.first == DataPaths.filesName)) {
       throw _invalid('Unsupported backup path.');
     }
   }

@@ -8,7 +8,7 @@ import 'package:veles_desktop/data/models/transcript_segment.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
 import 'package:veles_desktop/data/services/recording/transcription_native.dart';
 
-enum TranscriptionPhase { idle, preparing, recognizing }
+enum TranscriptionPhase { idle, preparing, diarizing, recognizing, saving }
 
 class TranscriptionController extends ChangeNotifier {
   TranscriptionController(
@@ -85,15 +85,17 @@ class TranscriptionController extends ChangeNotifier {
         _nativePending = true;
         await native.prepare(source.path);
         if (_closing) return;
-        phase = TranscriptionPhase.recognizing;
+        phase = TranscriptionPhase.diarizing;
         _notify();
-        final List<TranscriptSegment> segments = await native.transcribe();
+        final List<TranscriptSegment> segments = await _recognize();
         if (_closing) return;
         saved = RecordingTranscript(
           recordingId: item.id,
           audioSha256: source.sha256,
           segments: segments,
         );
+        phase = TranscriptionPhase.saving;
+        _notify();
         await repository.saveTranscript(saved);
       }
       _results[item.id] = saved;
@@ -117,6 +119,42 @@ class TranscriptionController extends ChangeNotifier {
       activeId = null;
       phase = TranscriptionPhase.idle;
       _notify();
+    }
+  }
+
+  Future<List<TranscriptSegment>> _recognize() async {
+    bool finished = false;
+    late final List<TranscriptSegment> segments;
+    final Future<void> work = native
+        .transcribe()
+        .then<void>((List<TranscriptSegment> result) {
+          segments = result;
+        })
+        .whenComplete(() {
+          finished = true;
+        });
+    final Future<void> updates = () async {
+      while (!finished && !_closing) {
+        final TranscriptionStage? stage = await native.progress();
+        if (stage != null && !finished && !_closing) {
+          phase = switch (stage) {
+            TranscriptionStage.preparing => TranscriptionPhase.preparing,
+            TranscriptionStage.diarizing => TranscriptionPhase.diarizing,
+            TranscriptionStage.recognizing => TranscriptionPhase.recognizing,
+          };
+          _notify();
+        }
+        if (!finished && !_closing) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+      }
+    }();
+    try {
+      // Ошибка прогресса сразу передаётся владельцу: cleanup отменяет Core и ждёт его завершения.
+      await Future.wait<void>([work, updates], eagerError: true);
+      return segments;
+    } finally {
+      finished = true;
     }
   }
 

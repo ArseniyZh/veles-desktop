@@ -28,6 +28,7 @@ install:
 	@mkdir -p tmp
 native-runtime:
 	bash scripts/native-runtime.sh
+	bash scripts/diarization-runtime.sh
 prepare-models:
 	$(RUN) prepare-models
 config-check:
@@ -43,11 +44,11 @@ stream-transcribe:
 	@$(RUN) stream-transcribe --language "$(STT_LANGUAGE)" --config "$(CONFIG_FILE)"
 lint:
 	$(CARGO) fmt --all -- --check
-	$(RUSTFMT) --edition 2024 --check tests/fixtures/engine.rs
+	$(RUSTFMT) --edition 2024 --check tests/fixtures/*.rs
 	$(CARGO) clippy --locked --all-targets -- -D warnings
 format:
 	$(CARGO) fmt --all
-	$(RUSTFMT) --edition 2024 tests/fixtures/engine.rs
+	$(RUSTFMT) --edition 2024 tests/fixtures/*.rs
 typecheck:
 	$(CARGO) check --locked --all-targets
 test:

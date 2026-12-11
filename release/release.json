@@ -5,6 +5,6 @@
   "minimum_macos": "14.0",
   "protocol_version": 1,
   "weights_included": false,
-  "engines": ["gigaam-onnx"],
+  "engines": ["gigaam-onnx", "sherpa-onnx-diarization"],
   "core_version": "0.1.0"
 }

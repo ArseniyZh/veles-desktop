@@ -90,10 +90,19 @@ import AVFoundation
     try await service.prepare(audio: root.appendingPathComponent("input.m4a"))
     try await service.cleanup()
 
+    let progressFile = root.appendingPathComponent("progress.json")
+    try Data("{\"node\":\"diarize_speakers\",\"status\":\"started\"}".utf8).write(to: progressFile)
+    try require(try CoreTranscriber.progress(directory: root) == .diarizeSpeakers, "Потеряна стадия диаризации.")
+    try Data(repeating: 32, count: 4097).write(to: progressFile)
+    var rejectedProgress = false
+    do { _ = try CoreTranscriber.progress(directory: root) } catch { rejectedProgress = true }
+    try require(rejectedProgress, "Нет ограничения размера события.")
+    try FileManager.default.removeItem(at: progressFile)
     let script = root.appendingPathComponent("fake-core")
+
     let reply = """
       {"text":"Проверка расшифровки.","segments":[
-        {"start_seconds":2.75,"end_seconds":3.2,"text":"Проверка расшифровки.","timing":"chunk"}]}
+        {"start_seconds":2.75,"end_seconds":3.2,"text":"Проверка расшифровки.","timing":"chunk","attribution":{"kind":"speaker","speaker_id":1}}]}
       """
     try Data("#!/bin/sh\ncat <<'JSON'\n\(reply)\nJSON\n".utf8).write(to: script)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
@@ -103,10 +112,21 @@ import AVFoundation
     try require(transcript.text == "Проверка расшифровки.", "Нарушен контракт результата Core.")
     try require(
       transcript.segments.count == 1 && transcript.segments[0].startSeconds == 2.75
-        && transcript.segments[0].timing == .chunk,
+        && transcript.segments[0].timing == .chunk && transcript.segments[0].attribution.speakerId == 1,
       "Потеряны сегменты и временные метки Core.")
+    let overlapping = """
+      {"text":"","segments":[{"start_seconds":1,"end_seconds":2,"text":"","timing":"chunk","attribution":{"kind":"overlap"}}]}
+      """
+    try Data("#!/bin/sh\ncat <<'JSON'\n\(overlapping)\nJSON\n".utf8).write(to: script)
+    let mixed = try await CoreTranscriber.transcribe(
+      audio: root.appendingPathComponent("prepared.wav"), directory: root, executable: script, models: root)
+    try require(mixed.segments.count == 1 && mixed.segments[0].attribution.kind == .overlap,
+      "Потеряна одновременная речь без распознанных слов.")
     for reply in [
       "echo broken", "echo failure >&2; exit 1",
+      "echo '{\"text\":\"Текст\",\"segments\":[{\"start_seconds\":0,\"end_seconds\":1,\"text\":\"Текст\",\"timing\":\"chunk\",\"attribution\":{\"kind\":\"speaker\",\"speaker_id\":0}}]}'",
+      "echo '{\"text\":\"Текст\",\"segments\":[{\"start_seconds\":0,\"end_seconds\":1,\"text\":\"Текст\",\"timing\":\"chunk\",\"attribution\":{\"kind\":\"overlap\",\"speaker_id\":1}}]}'",
+
       "echo '{\"text\":\"Текст\",\"segments\":[]}'",
       "echo '{\"text\":\"Текст\",\"segments\":[{\"start_seconds\":2,\"end_seconds\":1,\"text\":\"Текст\",\"timing\":\"chunk\"}]}'",
     ] {

@@ -107,6 +107,8 @@ final class RecorderBridge: NSObject {
     case "transcribeRecording":
       let result = try await transcription.transcribe()
       return result.segments.map(\.channelValue)
+    case "transcriptionProgress":
+      return try transcription.progress()?.rawValue
     case "cleanupTranscription":
       try await transcription.cleanup()
       return nil

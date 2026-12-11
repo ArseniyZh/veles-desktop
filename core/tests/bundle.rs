@@ -97,8 +97,51 @@ fn standalone_bundle_recognizes_with_managed_weights() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let transcript: veles_core::speech::contracts::Transcript =
+    let transcript: veles_core::speech::recording_workflow::contracts::DiarizedTranscript =
         serde_json::from_slice(&result.stdout).unwrap();
     assert!(!transcript.text.is_empty());
     assert!(!transcript.segments.is_empty());
+}
+
+#[test]
+#[ignore = "требуется helper и внешний кеш GigaAM"]
+fn standalone_gigaam_worker_accepts_audio_shorter_than_its_stft_window() {
+    use std::{io::Write, process::Stdio};
+    let manifest = veles_core::speech::adapters::gigaam::assets::manifest().unwrap();
+    let models = veles_core::core::paths::model_cache_directory()
+        .unwrap()
+        .join(manifest.id)
+        .join(manifest.revision);
+    let mut child = Command::new(executable())
+        .args(["gigaam-worker", "--model-path"])
+        .arg(models)
+        .args(["--threads", "2"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut input = child.stdin.take().unwrap();
+        for pcm in [vec![1, 0], [1, 0].repeat(80)] {
+            let wav = veles_core::speech::audio::pcm_to_wav(&pcm).unwrap();
+            input
+                .write_all(&(wav.content.len() as u32).to_be_bytes())
+                .unwrap();
+            input.write_all(&wav.content).unwrap();
+        }
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let response = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<_> = response.lines().collect();
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0], "ready");
+    for line in &lines[1..] {
+        serde_json::from_str::<String>(line).unwrap();
+    }
 }

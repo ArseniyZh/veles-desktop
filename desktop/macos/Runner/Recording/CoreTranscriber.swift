@@ -3,6 +3,7 @@ import Foundation
 enum CoreTranscriber {
   static let maximumResultBytes = 16 * 1024 * 1024
   static let maximumErrorBytes = 64 * 1024
+  static let maximumProgressBytes = 4096
   static let timeout: TimeInterval = 3960
   private static let terminationGrace: TimeInterval = 10
   private static let pollNanoseconds: UInt64 = 100_000_000
@@ -27,17 +28,50 @@ enum CoreTranscriber {
       struct Recording: Encodable { let chunkSeconds = 10 }
     }
   }
-  enum Timing: String, Decodable, Sendable { case model, chunk }
-  struct Segment: Decodable, Sendable {
+  enum Timing: String, Codable, Sendable { case model, chunk }
+  enum Node: String, Decodable, Sendable {
+    case inspectAudio = "inspect_audio", diarizeSpeakers = "diarize_speakers"
+    case prepareUtterances = "prepare_utterances", transcribeUtterances = "transcribe_utterances"
+  }
+  private struct Progress: Decodable { let node: Node }
+  static func progress(directory: URL) throws -> Node? {
+    let url = directory.appendingPathComponent("progress.json")
+    guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+    guard let size = attributes[.size] as? NSNumber, size.intValue <= maximumProgressBytes else {
+      throw RecordingError.audio("Недопустимый размер события Core.")
+    }
+    let data = try Data(contentsOf: url)
+    guard data.count <= maximumProgressBytes else { throw RecordingError.audio("Недопустимый размер события Core.") }
+    return try JSONDecoder().decode(Progress.self, from: data).node
+  }
+  struct Attribution: Codable, Sendable {
+    enum Kind: String, Codable, Sendable { case speaker, overlap }
+    let kind: Kind
+    let speakerId: Int?
+    var valid: Bool {
+      switch kind {
+      case .speaker: return speakerId.map { $0 > 0 } ?? false
+      case .overlap: return speakerId == nil
+      }
+    }
+    var channelValue: [String: Any] {
+      var value: [String: Any] = ["kind": kind.rawValue]
+      if let speakerId { value["speaker_id"] = speakerId }
+      return value
+    }
+  }
+  struct Segment: Codable, Sendable {
     let startSeconds: Double
     let endSeconds: Double
     let text: String
     let timing: Timing
+    let attribution: Attribution
     // Словарь существует только на границе FlutterMethodChannel.
     var channelValue: [String: Any] {
       [
         "start_seconds": startSeconds, "end_seconds": endSeconds,
-        "text": text, "timing": timing.rawValue,
+        "text": text, "timing": timing.rawValue, "attribution": attribution.channelValue,
       ]
     }
   }
@@ -50,11 +84,13 @@ enum CoreTranscriber {
       for segment in segments {
         guard segment.startSeconds.isFinite, segment.endSeconds.isFinite,
           segment.startSeconds >= previousStart, segment.endSeconds >= segment.startSeconds,
-          !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          segment.attribution.valid,
+          segment.attribution.kind == .overlap || !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { throw RecordingError.audio("Core вернул некорректные интервалы расшифровки.") }
         previousStart = segment.startSeconds
       }
-      guard text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == segments.isEmpty else {
+      let hasText = segments.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+      guard text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == !hasText else {
         throw RecordingError.audio("Core вернул текст без соответствующих сегментов.")
       }
     }
@@ -80,6 +116,7 @@ enum CoreTranscriber {
     process.executableURL = executable
     process.arguments = [
       "transcribe", audio.path, "--config", config.path, "--output-format", "json",
+      "--progress-path", directory.appendingPathComponent("progress.json").path,
     ]
     process.currentDirectoryURL = directory
     process.standardInput = FileHandle.nullDevice

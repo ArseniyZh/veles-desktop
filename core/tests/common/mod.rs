@@ -54,6 +54,7 @@ pub struct Recognizer {
     pub requests: Mutex<Vec<RecognitionRequest>>,
     pub closed: AtomicUsize,
     pub failure: Option<ErrorCode>,
+    pub text: String,
 }
 impl Recognizer {
     pub fn new() -> Arc<Self> {
@@ -63,6 +64,7 @@ impl Recognizer {
             requests: Mutex::new(vec![]),
             closed: AtomicUsize::new(0),
             failure: None,
+            text: "Распознанный текст".into(),
         })
     }
 }
@@ -93,7 +95,7 @@ impl SpeechRecognizer for Recognizer {
             return Err(CoreError::new(code, "Ошибка тестового движка"));
         }
         Ok(Transcript {
-            text: "Распознанный текст".into(),
+            text: self.text.clone(),
             segments: vec![],
         })
     }
@@ -171,4 +173,34 @@ pub async fn wait_for_request(path: &std::path::Path) {
     })
     .await
     .unwrap();
+}
+
+pub fn fake_diarization_library() -> std::path::PathBuf {
+    static LIBRARY: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    LIBRARY
+        .get_or_init(|| {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+            let directory = root.join("target/test-fixtures");
+            std::fs::create_dir_all(&directory).unwrap();
+            let path = directory.join(format!(
+                "{}diarization{}",
+                std::env::consts::DLL_PREFIX,
+                std::env::consts::DLL_SUFFIX
+            ));
+            let compiler = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+            let output = std::process::Command::new(compiler)
+                .args(["--edition=2024", "--crate-type=cdylib", "-O"])
+                .arg(root.join("tests/fixtures/diarization.rs"))
+                .arg("-o")
+                .arg(&path)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            path
+        })
+        .clone()
 }

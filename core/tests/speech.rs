@@ -16,7 +16,13 @@ use veles_core::{
             PcmChunk, RecordingRequest, RecordingTranscriber, SpeechLanguage, SpeechRecognizer,
             SpeechStreamEvent, StreamStatus, StreamingRecognizer, Timing, TranscriptSegment,
         },
-        recordings::{ChunkedRecordingTranscriber, pause_boundary},
+        recording_workflow::{
+            RecordingWorkflow,
+            contracts::{
+                AudioInfo, DiarizedTranscript, SpeakerDiarizer, SpeakerInterval, SpeakerTimeline,
+            },
+        },
+        recordings::pause_boundary,
         streaming::WindowedStreamingRecognizer,
     },
 };
@@ -131,7 +137,8 @@ async fn recording_is_bounded_and_timestamps_are_global() {
     let samples = voice(3.);
     write_wav(&path, &samples);
     let model = Recognizer::new();
-    let transcriber = ChunkedRecordingTranscriber {
+    let transcriber = RecordingWorkflow {
+        diarizer: Arc::new(SingleSpeaker),
         recognizer: model.clone(),
         settings: recording_settings(),
     };
@@ -181,7 +188,8 @@ async fn recording_uses_pauses_and_keeps_absolute_time_after_silence() {
         write_wav(&path, &samples);
         let mut settings = recording_settings();
         settings.recording.chunk_seconds = 10.;
-        let transcriber = ChunkedRecordingTranscriber {
+        let transcriber = RecordingWorkflow {
+            diarizer: Arc::new(SingleSpeaker),
             recognizer: Recognizer::new(),
             settings,
         };
@@ -212,7 +220,8 @@ async fn silence_never_reaches_model() {
     let path = dir.path().join("silence.wav");
     write_wav(&path, &vec![0; 3200]);
     let model = Recognizer::new();
-    let transcriber = ChunkedRecordingTranscriber {
+    let transcriber = RecordingWorkflow {
+        diarizer: Arc::new(SingleSpeaker),
         recognizer: model.clone(),
         settings: recording_settings(),
     };
@@ -232,7 +241,8 @@ async fn silence_never_reaches_model() {
 #[tokio::test]
 async fn expired_deadline_rejects_silence_before_io() {
     let model = Recognizer::new();
-    let transcriber = ChunkedRecordingTranscriber {
+    let transcriber = RecordingWorkflow {
+        diarizer: Arc::new(SingleSpeaker),
         recognizer: model,
         settings: recording_settings(),
     };
@@ -267,7 +277,8 @@ async fn recording_limits_cover_the_whole_file() {
         } else {
             settings.recording.max_duration_seconds = 0.1;
         }
-        let transcriber = ChunkedRecordingTranscriber {
+        let transcriber = RecordingWorkflow {
+            diarizer: Arc::new(SingleSpeaker),
             recognizer: Recognizer::new(),
             settings,
         };
@@ -291,7 +302,8 @@ async fn recording_limits_cover_the_whole_file() {
 async fn missing_file_and_directory_never_reach_model() {
     let dir = tempfile::tempdir().unwrap();
     let model = Recognizer::new();
-    let transcriber = ChunkedRecordingTranscriber {
+    let transcriber = RecordingWorkflow {
+        diarizer: Arc::new(SingleSpeaker),
         recognizer: model.clone(),
         settings: recording_settings(),
     };
@@ -549,7 +561,8 @@ async fn small_recording_preserves_validated_snapshot() {
     let original = pcm_to_wav(&voice(0.1)).unwrap().content;
     std::fs::write(&path, &original).unwrap();
     let model = Recognizer::new();
-    let transcriber = ChunkedRecordingTranscriber {
+    let transcriber = RecordingWorkflow {
+        diarizer: Arc::new(SingleSpeaker),
         recognizer: model.clone(),
         settings: recording_settings(),
     };
@@ -572,7 +585,8 @@ async fn truncated_later_window_is_rejected() {
     let mut original = pcm_to_wav(&voice(2.)).unwrap().content;
     original.truncate(original.len() - 100);
     std::fs::write(&path, &original).unwrap();
-    let transcriber = ChunkedRecordingTranscriber {
+    let transcriber = RecordingWorkflow {
+        diarizer: Arc::new(SingleSpeaker),
         recognizer: Recognizer::new(),
         settings: recording_settings(),
     };
@@ -624,7 +638,8 @@ async fn recording_deadline_interrupts_backend_ignoring_context() {
     let model = Arc::new(BlockingRecognizer {
         reference: veles_core::models::contracts::ModelReference::new("test", "test").unwrap(),
     });
-    let transcriber = ChunkedRecordingTranscriber {
+    let transcriber = RecordingWorkflow {
+        diarizer: Arc::new(SingleSpeaker),
         recognizer: model,
         settings: recording_settings(),
     };
@@ -775,7 +790,7 @@ impl RecordingTranscriber for RecordingFailure {
         &self,
         _: RecordingRequest,
         _: &ExecutionContext,
-    ) -> veles_core::error::Result<veles_core::speech::contracts::Transcript> {
+    ) -> veles_core::error::Result<DiarizedTranscript> {
         Err(veles_core::error::CoreError::new(self.0, "test error"))
     }
 }
@@ -809,5 +824,26 @@ async fn transcription_agent_only_normalizes_expected_speech_failures() {
         } else {
             assert!(matches!(result.unwrap(),RunResult::Failed{error,..} if error.code==expected));
         }
+    }
+}
+
+struct SingleSpeaker;
+#[async_trait::async_trait]
+impl SpeakerDiarizer for SingleSpeaker {
+    async fn diarize(
+        &self,
+        audio: AudioInfo,
+        _: &ExecutionContext,
+    ) -> veles_core::error::Result<SpeakerTimeline> {
+        Ok(SpeakerTimeline {
+            intervals: vec![SpeakerInterval {
+                start_seconds: 0.,
+                end_seconds: audio.duration_seconds,
+                speaker_id: 0,
+            }],
+        })
+    }
+    async fn close(&self) -> veles_core::error::Result<()> {
+        Ok(())
     }
 }

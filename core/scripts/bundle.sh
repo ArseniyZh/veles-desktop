@@ -5,6 +5,7 @@ cd "$root"
 [[ "$(uname -s):$(uname -m)" == Darwin:arm64 ]] || { echo 'Core bundle requires macOS Apple Silicon' >&2; exit 2; }
 cargo_bin="${CARGO:-cargo}"
 bash scripts/native-runtime.sh
+bash scripts/diarization-runtime.sh
 export MACOSX_DEPLOYMENT_TARGET=14.0
 # Cargo делит RUSTFLAGS по пробелам, поэтому путь checkout передаётся одним аргументом
 # через ASCII Unit Separator. Уже заданные encoded-флаги имеют приоритет, как у Cargo.
@@ -24,11 +25,11 @@ contents="$app/Contents"
 resources="$contents/Resources"
 mkdir -p "$contents/MacOS" "$contents/Frameworks" "$resources/ThirdPartyNotices" "$root/tmp/bundle"
 cp target/release/veles-core "$contents/MacOS/veles-core"
-cp runtime/native/libonnxruntime.dylib "$contents/Frameworks/"
+cp runtime/native/libonnxruntime.dylib runtime/native/libsherpa-onnx-c-api.dylib "$contents/Frameworks/"
 cp packaging/assets/gigaam_v3.onnx "$resources/"
 cp packaging/runtime-assets.sha256 "$resources/runtime-assets.sha256"
 cp LICENSE "$resources/ThirdPartyNotices/Veles-Core.txt"
-cp packaging/ONNX-ASR-LICENSE.txt runtime/native/ONNXRuntime-LICENSE.txt runtime/native/ONNXRuntime-ThirdPartyNotices.txt "$resources/ThirdPartyNotices/"
+cp packaging/Diarization-models-NOTICE.txt packaging/Sherpa-ONNX-LICENSE.txt packaging/ONNX-ASR-LICENSE.txt runtime/native/ONNXRuntime-LICENSE.txt runtime/native/ONNXRuntime-ThirdPartyNotices.txt "$resources/ThirdPartyNotices/"
 "$cargo_bin" metadata --locked --format-version 1 --filter-platform "$(rustc -vV | sed -n 's/^host: //p')" | target/release/veles-core license-report > "$resources/ThirdPartyNotices/Core-dependencies.txt"
 sysroot="$(rustc --print sysroot)"
 cp "$sysroot/share/doc/rust/COPYRIGHT-library.html" "$resources/ThirdPartyNotices/Rust-COPYRIGHT-library.html"

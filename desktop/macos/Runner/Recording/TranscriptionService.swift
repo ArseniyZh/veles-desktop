@@ -79,6 +79,10 @@ final class TranscriptionService {
     job = nil
     directory = nil
   }
+  func progress() throws -> CoreTranscriber.Node? {
+    guard let directory else { return nil }
+    return try CoreTranscriber.progress(directory: directory)
+  }
 
   func reveal(path: String) throws {
     let url = URL(fileURLWithPath: path)

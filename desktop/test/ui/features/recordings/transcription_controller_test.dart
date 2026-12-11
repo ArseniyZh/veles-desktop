@@ -64,6 +64,33 @@ void main() {
     },
   );
 
+  test(
+    'tracks diarization and recognition before publishing the result',
+    () async {
+      native.stage = TranscriptionStage.diarizing;
+      native.gate = Completer<String>();
+      final List<TranscriptionPhase> phases = [];
+      controller.addListener(() => phases.add(controller.phase));
+      final Future<void> work = controller.request(item);
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.phase, TranscriptionPhase.diarizing);
+      native.stage = TranscriptionStage.recognizing;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(controller.phase, TranscriptionPhase.recognizing);
+      native.gate!.complete('Первая реплика.');
+      await work;
+      expect(phases, contains(TranscriptionPhase.saving));
+      expect(
+        controller.result(item.id)?.segments.single.attribution,
+        isA<SpeakerAttribution>().having(
+          (SpeakerAttribution value) => value.id,
+          'id',
+          1,
+        ),
+      );
+    },
+  );
+
   test('blocks duplicate work and cancels Core before closing', () async {
     native.gate = Completer<String>();
     final Future<void> work = controller.request(item);
@@ -78,6 +105,29 @@ void main() {
     expect(native.paths, isEmpty);
     expect(controller.error(item.id), isNull);
   });
+
+  test(
+    'a progress failure cancels recognition and remains retryable',
+    () async {
+      native.gate = Completer<String>();
+      native.progressFailure = PlatformException(
+        code: 'progress',
+        message: 'Не удалось прочитать стадию Core',
+      );
+      await controller.request(item).timeout(const Duration(seconds: 2));
+      expect(controller.error(item.id), 'Не удалось прочитать стадию Core');
+      expect(controller.busy, isFalse);
+      expect(native.gate!.isCompleted, isTrue);
+      expect(repository.saved, isNull);
+      expect(native.paths, isEmpty);
+
+      native.gate = null;
+      native.progressFailure = null;
+      await controller.request(item);
+      expect(controller.error(item.id), isNull);
+      expect(controller.result(item.id)?.text, 'Готовая расшифровка');
+    },
+  );
 
   test(
     'failure is retryable and silence is remembered without opening Finder',
@@ -170,6 +220,7 @@ void main() {
           endSeconds: 2,
           text: 'Обновлённый результат',
           timing: TranscriptTiming.chunk,
+          attribution: SpeakerAttribution(1),
         ),
       ],
     );
@@ -193,6 +244,7 @@ void main() {
             endSeconds: 2,
             text: 'Результат',
             timing: TranscriptTiming.chunk,
+            attribution: SpeakerAttribution(1),
           ),
         ],
       ),
@@ -285,10 +337,18 @@ class _Repository extends RecordingsRepository {
 }
 
 class _Native extends TranscriptionNative {
+  @override
+  Future<TranscriptionStage?> progress() async {
+    if (progressFailure case final PlatformException error) throw error;
+    return stage;
+  }
+
+  TranscriptionStage stage = TranscriptionStage.recognizing;
   int preparations = 0;
   int runs = 0;
   String text = 'Готовая расшифровка';
   PlatformException? failure;
+  PlatformException? progressFailure;
   PlatformException? cleanupFailure;
   Completer<String>? gate;
   final List<String> paths = [];
@@ -313,6 +373,7 @@ class _Native extends TranscriptionNative {
               endSeconds: 2,
               text: recognized,
               timing: TranscriptTiming.chunk,
+              attribution: SpeakerAttribution(1),
             ),
           ];
   }

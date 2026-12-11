@@ -10,6 +10,7 @@ mkdir -p "$fixture/scripts"
 cp "$root/core/scripts/bundle.sh" "$fixture/scripts/"
 # Подготовка runtime не относится к проверке аргументов компилятора.
 printf '#!/bin/bash\nexit 0\n' > "$fixture/scripts/native-runtime.sh"
+cp "$fixture/scripts/native-runtime.sh" "$fixture/scripts/diarization-runtime.sh"
 cat > "$temporary/cargo" <<'SH'
 #!/bin/bash
 set -euo pipefail

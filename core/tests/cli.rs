@@ -12,6 +12,7 @@ fn config(dir: &std::path::Path, mode: &str) -> std::path::PathBuf {
     let mut p = common::payload();
     p["stt"] = serde_json::to_value(common::whisper_settings(&model)).unwrap();
     p["stt_streaming"] = p["stt"].clone();
+    p["stt"]["diarization"] = json!({"segmentation_model":model,"embedding_model":model});
     let path = dir.join("config.yaml");
     std::fs::write(&path, serde_json::to_string(&p).unwrap()).unwrap();
     path
@@ -93,6 +94,7 @@ fn recording_cli_works_outside_repository() {
     )
     .unwrap();
     let result = Command::new(BINARY)
+        .env("SHERPA_ONNX_DYLIB_PATH", common::fake_diarization_library())
         .arg("transcribe")
         .arg(&audio)
         .args(["--config"])
@@ -108,7 +110,8 @@ fn recording_cli_works_outside_repository() {
     );
     let output: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(output["text"], "Распознанный текст");
-    assert_eq!(output["segments"][0]["timing"], "model");
+    assert_eq!(output["segments"][0]["timing"], "chunk");
+    assert_eq!(output["segments"][0]["attribution"]["speaker_id"], 1);
 }
 #[test]
 fn cli_passes_languages_and_environment_snapshot() {
@@ -126,6 +129,7 @@ fn cli_passes_languages_and_environment_snapshot() {
     veles_core::core::configuration::export_environment(&path, &snapshot).unwrap();
     for language in ["ru", "en", "auto"] {
         let result = Command::new(BINARY)
+            .env("SHERPA_ONNX_DYLIB_PATH", common::fake_diarization_library())
             .arg("transcribe")
             .arg(&audio)
             .arg("--env-file")
@@ -167,6 +171,7 @@ fn bad_audio_and_silence_do_not_start_engine() {
         )
         .unwrap();
         let result = Command::new(BINARY)
+            .env("SHERPA_ONNX_DYLIB_PATH", common::fake_diarization_library())
             .arg("transcribe")
             .arg(&audio)
             .arg("--config")
@@ -363,6 +368,7 @@ fn non_utf8_audio_path_returns_error_without_panic() {
         b'a', 0xff, b'.', b'w', b'a', b'v',
     ]));
     let result = Command::new(BINARY)
+        .env("SHERPA_ONNX_DYLIB_PATH", common::fake_diarization_library())
         .arg("transcribe")
         .arg(path)
         .arg("--config")
@@ -371,4 +377,60 @@ fn non_utf8_audio_path_returns_error_without_panic() {
         .unwrap();
     assert_eq!(result.status.code(), Some(1));
     assert!(!String::from_utf8_lossy(&result.stderr).contains("panicked"));
+}
+
+#[cfg(unix)]
+#[test]
+fn diarization_worker_stops_on_cancellation_and_abrupt_parent_exit() {
+    for signal in [libc::SIGTERM, libc::SIGKILL] {
+        let dir = tempfile::tempdir().unwrap();
+        let configuration = config(dir.path(), "normal");
+        let audio = dir.path().join("audio.wav");
+        let pid_file = dir.path().join("diarizer.pid");
+        std::fs::write(
+            &audio,
+            veles_core::speech::audio::pcm_to_wav(&common::voice(0.1))
+                .unwrap()
+                .content,
+        )
+        .unwrap();
+        let mut child = Command::new(BINARY)
+            .arg("transcribe")
+            .arg(audio)
+            .arg("--config")
+            .arg(configuration)
+            .env("SHERPA_ONNX_DYLIB_PATH", common::fake_diarization_library())
+            .env("VELES_TEST_DIARIZER_PID", &pid_file)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !pid_file.exists() {
+            if std::time::Instant::now() > deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("diarization worker did not start");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let worker: i32 = std::fs::read_to_string(pid_file).unwrap().parse().unwrap();
+        unsafe {
+            libc::kill(child.id() as i32, signal);
+        }
+        wait_for_exit(&mut child);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while unsafe { libc::kill(worker, 0) } == 0 {
+            if std::time::Instant::now() > deadline {
+                unsafe {
+                    libc::kill(worker, libc::SIGKILL);
+                }
+                panic!("orphan diarization worker");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if signal == libc::SIGTERM {
+            assert_eq!(child.wait().unwrap().code(), Some(130));
+        }
+    }
 }

@@ -16,9 +16,31 @@ pub enum RunStatus {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RunEvent {
-    Started { run_id: Uuid, agent_id: String },
-    Progress { run_id: Uuid, message: String },
-    Finished { run_id: Uuid, status: RunStatus },
+    Started {
+        run_id: Uuid,
+        agent_id: String,
+    },
+    Progress {
+        run_id: Uuid,
+        message: String,
+    },
+    Finished {
+        run_id: Uuid,
+        status: RunStatus,
+    },
+    Stage {
+        run_id: Uuid,
+        node: String,
+        status: StageStatus,
+    },
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StageStatus {
+    Started,
+    Completed,
+    Failed,
+    Cancelled,
 }
 #[async_trait]
 pub trait EventSink: Send + Sync {
@@ -32,8 +54,14 @@ impl EventSink for LogEvents {
         tracing::debug!(event=?event,"Выполнение прервано");
     }
     async fn publish(&self, event: RunEvent) -> Result<()> {
-        if let RunEvent::Progress { message, .. } = event {
-            tracing::info!("{message}");
+        match event {
+            RunEvent::Progress { message, .. } => tracing::info!("{message}"),
+            RunEvent::Stage {
+                run_id,
+                node,
+                status,
+            } => tracing::info!(%run_id, %node, ?status, "Стадия обработки записи"),
+            _ => {}
         }
         Ok(())
     }

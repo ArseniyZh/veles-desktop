@@ -346,7 +346,7 @@ class RecordingsRepository {
     if (await FileSystemEntity.type(path, followLinks: false) !=
         FileSystemEntityType.file) {
       throw const FormatException(
-        'Аудиофайл записи отсутствует или заменён другим объектом.',
+        'Файл записи отсутствует или заменён другим объектом.',
       );
     }
     return (await crypto.sha256.bind(File(path).openRead()).first).toString();
@@ -378,6 +378,19 @@ class RecordingsRepository {
             throw const FormatException(
               'Файл расшифровки заменён другим объектом.',
             );
+          } else {
+            final String grouped = result.formattedText;
+            final String previous = result.ungroupedFormattedText;
+            if (grouped != previous) {
+              final List<int> previousBytes = utf8.encode(previous);
+              final File text = _textFile(folder, saved);
+              // Обновляем только точный прежний экспорт, сохраняя пользовательские правки.
+              if (await text.length() == previousBytes.length &&
+                  await _digest(text.path) ==
+                      crypto.sha256.convert(previousBytes).toString()) {
+                await _writeText(folder, saved, grouped);
+              }
+            }
           }
         }
         return result;

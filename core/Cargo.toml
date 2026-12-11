@@ -15,6 +15,7 @@ futures-util = "0.3"
 fs2 = "0.4"
 hound = "3.5"
 libc = "0.2"
+libloading = "0.9"
 ndarray = "0.17"
 ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "load-dynamic", "ndarray", "api-24"] }
 regex = "1"

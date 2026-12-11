@@ -80,46 +80,7 @@ fn model_error(message: &str) -> CoreError {
 }
 
 pub fn library_path() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("ORT_DYLIB_PATH") {
-        return Ok(path.into());
-    }
-    let executable = std::env::current_exe().map_err(|e| {
-        CoreError::caused_by(ErrorCode::ModelUnavailable, "Не найден каталог Core", e)
-    })?;
-    let directory = executable
-        .parent()
-        .ok_or_else(|| model_error("Не найден каталог Core"))?;
-    let name = if cfg!(target_os = "macos") {
-        "libonnxruntime.dylib"
-    } else if cfg!(target_os = "windows") {
-        "onnxruntime.dll"
-    } else {
-        "libonnxruntime.so"
-    };
-    let bundled = [
-        directory.join(name),
-        directory.join("../Frameworks").join(name),
-    ];
-    if let Some(path) = bundled.into_iter().find(|path| path.is_file()) {
-        return Ok(path);
-    }
-    let candidate = std::env::current_dir()
-        .map_err(|error| {
-            CoreError::caused_by(
-                ErrorCode::ModelUnavailable,
-                "Не удалось определить рабочий каталог Core",
-                error,
-            )
-        })?
-        .join("runtime/native")
-        .join(name);
-    if candidate.is_file() {
-        Ok(candidate)
-    } else {
-        Err(model_error(
-            "Библиотека ONNX Runtime недоступна; задайте ORT_DYLIB_PATH или выполните make native-runtime",
-        ))
-    }
+    crate::speech::adapters::native::library_path("onnxruntime", "ORT_DYLIB_PATH")
 }
 fn load_vocabulary(directory: &Path) -> Result<(BTreeMap<usize, String>, usize)> {
     let content =
@@ -210,7 +171,13 @@ impl GigaAmModel {
         let tokens = self.decode(encoded, frames)?;
         self.detokenize(tokens)
     }
-    fn encode(&mut self, samples: Vec<i16>) -> Result<(FloatTensor, usize)> {
+    fn encode(&mut self, mut samples: Vec<i16>) -> Result<(FloatTensor, usize)> {
+        // Пересечение может быть короче окна STFT GigaAM v3 (320 сэмплов).
+        // Дополняем только вход модели; границы фрагмента записи остаются исходными.
+        const STFT_WINDOW_SAMPLES: usize = 320;
+        if samples.len() < STFT_WINDOW_SAMPLES {
+            samples.resize(STFT_WINDOW_SAMPLES, 0);
+        }
         let length = samples.len();
         let waveform: Vec<f32> = samples
             .into_iter()

@@ -9,11 +9,12 @@ use crate::{
     },
     runtime::service::AgentRuntime,
     speech::{
+        adapters::diarization::SherpaDiarizer,
         adapters::{
             gigaam::connection::GigaAmConnection, whisper_cpp::connection::WhisperCppConnection,
         },
         contracts::{SpeechRecognizer, SpeechServices},
-        recordings::ChunkedRecordingTranscriber,
+        recording_workflow::{RecordingWorkflow, contracts::SpeakerDiarizer},
         streaming::WindowedStreamingRecognizer,
     },
 };
@@ -55,6 +56,7 @@ pub struct CoreApplication {
     pub runtime: AgentRuntime,
     pub speech: SpeechServices,
     connections: Vec<Arc<dyn SpeechRecognizer>>,
+    diarizer: Option<Arc<dyn SpeakerDiarizer>>,
     modules: Mutex<ModuleStack>,
 }
 impl CoreApplication {
@@ -66,11 +68,18 @@ impl CoreApplication {
         let mut speech = SpeechServices::default();
         let mut definitions = Vec::new();
         let mut opened = ModuleStack::default();
+        let mut diarizer = None;
         if let Some(options) = &settings.stt {
             let connection = connect(&options.engine).await?;
             connections.push(connection.clone());
-            let transcriber = Arc::new(ChunkedRecordingTranscriber {
+            let speaker_model: Arc<dyn SpeakerDiarizer> = Arc::new(SherpaDiarizer::new(
+                options.engine.clone(),
+                options.diarization.clone(),
+            ));
+            diarizer = Some(speaker_model.clone());
+            let transcriber = Arc::new(RecordingWorkflow {
                 recognizer: connection,
+                diarizer: speaker_model,
                 settings: options.clone(),
             });
             definitions.push(transcription_definition(transcriber.clone())?);
@@ -114,11 +123,21 @@ impl CoreApplication {
             runtime,
             speech,
             connections,
+            diarizer,
             modules: Mutex::new(opened),
         })
     }
     pub async fn close(&self) -> Result<()> {
         let mut first = self.modules.lock().await.close().await.err();
+        if let Some(diarizer) = &self.diarizer
+            && let Err(error) = diarizer.close().await
+        {
+            if first.is_none() {
+                first = Some(error);
+            } else {
+                tracing::error!(error=?error,"Ошибка закрытия диаризатора");
+            }
+        }
         for connection in self.connections.iter().rev() {
             if let Err(error) = connection.close().await {
                 if first.is_none() {

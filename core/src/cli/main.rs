@@ -8,7 +8,7 @@ use crate::{
     runtime::contracts::{AgentInvocation, ExecutionContext, RunResult},
     speech::contracts::{
         PCM_BYTES_PER_SECOND, PcmChunk, SAMPLE_WIDTH, SpeechLanguage, SpeechStreamEvent,
-        StreamEventSink, Transcript,
+        StreamEventSink,
     },
 };
 use async_trait::async_trait;
@@ -73,6 +73,8 @@ pub enum Command {
         language: Language,
         #[arg(long, value_enum, default_value = "text")]
         output_format: OutputFormat,
+        #[arg(long)]
+        progress_path: Option<PathBuf>,
         #[command(flatten)]
         source: ConfigSource,
     },
@@ -96,6 +98,19 @@ pub enum Command {
         model_path: PathBuf,
         #[arg(long)]
         threads: usize,
+    },
+    #[command(hide = true)]
+    DiarizationWorker {
+        #[arg(long)]
+        audio_path: PathBuf,
+        #[arg(long)]
+        segmentation: PathBuf,
+        #[arg(long)]
+        embedding: PathBuf,
+        #[arg(long)]
+        threads: usize,
+        #[arg(long)]
+        parent_pid: Option<u32>,
     },
 }
 impl ConfigSource {
@@ -281,7 +296,12 @@ pub async fn run(command: Command) -> Result<i32> {
         Command::PrepareModels => {
             configure_logging(LogLevel::INFO);
             let cancellation = tokio_util::sync::CancellationToken::new();
-            let preparation = crate::speech::adapters::gigaam::assets::prepare_model(&cancellation);
+            let preparation = async {
+                let directory =
+                    crate::speech::adapters::gigaam::assets::prepare_model(&cancellation).await?;
+                crate::speech::adapters::diarization::assets::prepare_models(&cancellation).await?;
+                Ok::<_, CoreError>(directory)
+            };
             tokio::pin!(preparation);
             let directory = tokio::select! {
                 result = &mut preparation => result?,
@@ -304,7 +324,7 @@ pub async fn run(command: Command) -> Result<i32> {
             Output::new()?.write(&text).await?;
             Ok(0)
         }
-        Command::GigaamWorker { .. } => Err(CoreError::new(
+        Command::GigaamWorker { .. } | Command::DiarizationWorker { .. } => Err(CoreError::new(
             ErrorCode::Configuration,
             "Worker запускается синхронно",
         )),
@@ -313,8 +333,9 @@ pub async fn run(command: Command) -> Result<i32> {
             audio_path,
             language,
             output_format,
+            progress_path,
             source,
-        } => transcribe(audio_path, language, output_format, source).await,
+        } => transcribe(audio_path, language, output_format, progress_path, source).await,
         Command::StreamTranscribe { language, source } => {
             let settings = source.load().await?;
             configure_logging(settings.logging.level);
@@ -370,6 +391,7 @@ async fn transcribe(
     audio_path: PathBuf,
     language: Language,
     output_format: OutputFormat,
+    progress_path: Option<PathBuf>,
     source: ConfigSource,
 ) -> Result<i32> {
     let settings = source.load().await?;
@@ -380,7 +402,7 @@ async fn transcribe(
             "Для транскрибации задайте секцию stt в конфигурации",
         )
     })?;
-    let context = ExecutionContext {
+    let mut context = ExecutionContext {
         deadline: Some(
             Instant::now()
                 + Duration::from_secs_f64(
@@ -389,6 +411,9 @@ async fn transcribe(
         ),
         ..Default::default()
     };
+    if let Some(path) = progress_path {
+        context.events = std::sync::Arc::new(super::progress::ProgressFile { path });
+    }
     let input = TranscribeInput {
         audio_path: audio_path.into_os_string().into_string().map_err(|_| {
             CoreError::new(
@@ -423,13 +448,14 @@ async fn transcribe(
     closed?;
     match result {
         RunResult::Completed { output, .. } => {
-            let transcript: Transcript = serde_json::from_value(output).map_err(|error| {
-                CoreError::caused_by(
-                    ErrorCode::EngineFailed,
-                    "Некорректный контракт транскрибации",
-                    error,
-                )
-            })?;
+            let transcript: crate::speech::recording_workflow::contracts::DiarizedTranscript =
+                serde_json::from_value(output).map_err(|error| {
+                    CoreError::caused_by(
+                        ErrorCode::EngineFailed,
+                        "Некорректный контракт транскрибации",
+                        error,
+                    )
+                })?;
             let text = match output_format {
                 OutputFormat::Json => serde_json::to_string(&transcript).map_err(|error| {
                     CoreError::caused_by(ErrorCode::EngineFailed, "Некорректный результат", error)

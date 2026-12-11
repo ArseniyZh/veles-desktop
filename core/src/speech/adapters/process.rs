@@ -113,3 +113,51 @@ impl<T: ChildOwner> Drop for KillOnCancel<'_, T> {
         }
     }
 }
+
+#[cfg(unix)]
+pub struct ParentWatch {
+    stopped: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+#[cfg(unix)]
+impl ParentWatch {
+    /// Долгий нативный инференс завершается и при принудительном исчезновении Core.
+    pub fn start(parent_pid: u32) -> Result<Self> {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        let stopped = Arc::new(AtomicBool::new(false));
+        let signal = stopped.clone();
+        let thread = std::thread::Builder::new()
+            .name("core-parent-watch".into())
+            .spawn(move || {
+                while !signal.load(Ordering::Acquire) {
+                    // getppid не обращается к чужому процессу и не зависит от повторного использования PID.
+                    if unsafe { libc::getppid() } as u32 != parent_pid {
+                        std::process::exit(0);
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            })
+            .map_err(|e| {
+                CoreError::caused_by(ErrorCode::EngineFailed, "Не удалось наблюдать за Core", e)
+            })?;
+        Ok(Self {
+            stopped,
+            thread: Some(thread),
+        })
+    }
+}
+#[cfg(unix)]
+impl Drop for ParentWatch {
+    fn drop(&mut self) {
+        self.stopped
+            .store(true, std::sync::atomic::Ordering::Release);
+        if let Some(thread) = self.thread.take()
+            && let Err(error) = thread.join()
+        {
+            tracing::error!(error=?error,"Ошибка завершения наблюдения за Core");
+        }
+    }
+}

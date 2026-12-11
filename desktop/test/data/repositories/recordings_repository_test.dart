@@ -102,6 +102,7 @@ void main() {
                 endSeconds: 2,
                 text: text,
                 timing: TranscriptTiming.chunk,
+                attribution: SpeakerAttribution(1),
               ),
             ],
     );
@@ -168,40 +169,104 @@ void main() {
     expect(await File(await repository.transcriptPath(item)).exists(), isFalse);
   });
 
+  test('publishes grouped speaker text while preserving original segment gaps', () async {
+    final AudioRecording item = await publishWav();
+    final RecordingTranscript result = RecordingTranscript(
+      recordingId: item.id,
+      audioSha256: (await repository.transcriptionSource(item)).sha256,
+      segments: const [
+        TranscriptSegment(
+          startSeconds: 0,
+          endSeconds: 0.5,
+          text: 'Начало.',
+          timing: TranscriptTiming.chunk,
+          attribution: SpeakerAttribution(1),
+        ),
+        TranscriptSegment(
+          startSeconds: 1.25,
+          endSeconds: 2,
+          text: 'После паузы.',
+          timing: TranscriptTiming.chunk,
+          attribution: SpeakerAttribution(1),
+        ),
+      ],
+    );
+    const String expected =
+        '[начало записи]\n\n[00:00:00 - 00:00:02] [спикер 1]:\nНачало.\nПосле паузы.\n\n[конец записи]\n';
+    await repository.saveTranscript(result);
+    final File text = File(await repository.transcriptPath(item));
+    expect(await text.readAsString(), expected);
+    await text.delete();
+    final RecordingTranscript? saved = await repository.transcript(item);
+    expect(saved?.segments.last.startSeconds, 1.25);
+    expect(await text.readAsString(), expected);
+  });
+
+  const String ungroupedTwoFragments =
+      '[начало записи]\n\n[00:00:00 - 00:00:00] [спикер 1]:\nНачало.\n\n'
+      '[00:00:01 - 00:00:02] [спикер 1]:\nПосле паузы.\n\n[конец записи]\n';
+
+  Future<RecordingTranscript> saveTwoFragments(AudioRecording item) async {
+    final RecordingTranscript result = RecordingTranscript(
+      recordingId: item.id,
+      audioSha256: (await repository.transcriptionSource(item)).sha256,
+      segments: const [
+        TranscriptSegment(
+          startSeconds: 0,
+          endSeconds: 0.5,
+          text: 'Начало.',
+          timing: TranscriptTiming.chunk,
+          attribution: SpeakerAttribution(1),
+        ),
+        TranscriptSegment(
+          startSeconds: 1.25,
+          endSeconds: 2,
+          text: 'После паузы.',
+          timing: TranscriptTiming.chunk,
+          attribution: SpeakerAttribution(1),
+        ),
+      ],
+    );
+    await repository.saveTranscript(result);
+    return result;
+  }
+
   test(
-    'publishes and restores timestamped blocks without compressing gaps',
+    'refreshes an unchanged old TXT without rewriting the transcript metadata',
     () async {
       final AudioRecording item = await publishWav();
-      final RecordingTranscript result = RecordingTranscript(
-        recordingId: item.id,
-        audioSha256: (await repository.transcriptionSource(item)).sha256,
-        segments: const [
-          TranscriptSegment(
-            startSeconds: 0,
-            endSeconds: 0.5,
-            text: 'Начало.',
-            timing: TranscriptTiming.chunk,
-          ),
-          TranscriptSegment(
-            startSeconds: 1.25,
-            endSeconds: 2,
-            text: 'После паузы.',
-            timing: TranscriptTiming.chunk,
-          ),
-        ],
-      );
-      const String expected =
-          '[начало записи]\n\n[00:00:00]\nНачало.\n\n'
-          '[00:00:01]\nПосле паузы.\n\n[конец записи]\n';
-      await repository.saveTranscript(result);
+      final RecordingTranscript result = await saveTwoFragments(item);
       final File text = File(await repository.transcriptPath(item));
-      expect(await text.readAsString(), expected);
-      await text.delete();
-      final RecordingTranscript? saved = await repository.transcript(item);
-      expect(saved?.segments.last.startSeconds, 1.25);
-      expect(await text.readAsString(), expected);
+      final File metadata = File(p.join(text.parent.path, '.transcript.json'));
+      final String originalMetadata = await metadata.readAsString();
+      await text.writeAsString(ungroupedTwoFragments);
+      await repository.transcript(item);
+      expect(await text.readAsString(), result.formattedText);
+      expect(await metadata.readAsString(), originalMetadata);
+      final DateTime originalTime = DateTime.utc(2000);
+      await text.setLastModified(originalTime);
+      await repository.transcript(item);
+      expect((await text.lastModified()).toUtc(), originalTime);
     },
   );
+
+  for (final String change in ['same size text edit', 'non UTF8 edit']) {
+    test('preserves $change when refreshing a ready transcript', () async {
+      final AudioRecording item = await publishWav();
+      await saveTwoFragments(item);
+      final List<int> previous = utf8.encode(ungroupedTwoFragments);
+      final List<int> edited = change == 'same size text edit'
+          ? utf8.encode(
+              ungroupedTwoFragments.replaceFirst('Начало.', 'Правка.'),
+            )
+          : List<int>.filled(previous.length, 255);
+      expect(edited.length, previous.length);
+      final File text = File(await repository.transcriptPath(item));
+      await text.writeAsBytes(edited);
+      expect((await repository.transcript(item))?.segments, hasLength(2));
+      expect(await text.readAsBytes(), edited);
+    });
+  }
 
   test(
     'interrupted transcript publication finishes on reconciliation',
@@ -216,6 +281,7 @@ void main() {
             endSeconds: 2,
             text: 'Восстановленный результат',
             timing: TranscriptTiming.chunk,
+            attribution: SpeakerAttribution(1),
           ),
         ],
       );
@@ -302,6 +368,7 @@ void main() {
             endSeconds: 2,
             text: ''.padRight(16 * 1024 * 1024, 'x'),
             timing: TranscriptTiming.chunk,
+            attribution: SpeakerAttribution(1),
           ),
         ],
       );

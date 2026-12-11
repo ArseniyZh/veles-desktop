@@ -255,3 +255,17 @@ fn whisper_requires_an_explicit_model_file() {
     value["stt"] = json!({"provider":"whisper.cpp","executable":std::env::temp_dir().join("whisper-server"),"model_id":"whisper"});
     assert!(Settings::from_value(value).is_err());
 }
+
+#[test]
+fn diarization_requires_both_absolute_model_paths() {
+    for diarization in [
+        json!({"segmentation_model":"/tmp/seg.onnx"}),
+        json!({"segmentation_model":"relative.onnx","embedding_model":"/tmp/emb.onnx"}),
+        json!({"segmentation_model":"/tmp/seg.onnx","embedding_model":"/tmp/emb.onnx","unknown":true}),
+    ] {
+        let mut p = common::payload();
+        p["stt"] = common::engine();
+        p["stt"]["diarization"] = diarization;
+        assert!(Settings::from_value(p).is_err());
+    }
+}

@@ -31,9 +31,12 @@ class TranscriptionButton extends StatelessWidget {
       final bool loading = controller.loading(recording.id);
       final String label;
       if (processing) {
-        label = controller.phase == TranscriptionPhase.recognizing
-            ? 'Расшифровываем…'
-            : 'Подготавливаем аудио…';
+        label = switch (controller.phase) {
+          TranscriptionPhase.diarizing => 'Определяем спикеров…',
+          TranscriptionPhase.recognizing => 'Расшифровываем…',
+          TranscriptionPhase.saving => 'Сохраняем расшифровку…',
+          _ => 'Подготавливаем аудио…',
+        };
       } else if (loading) {
         label = 'Проверяем расшифровку…';
       } else if (result == null) {

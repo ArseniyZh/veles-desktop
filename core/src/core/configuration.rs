@@ -105,7 +105,7 @@ impl Default for RecordingLimits {
         Self {
             max_bytes: 1024 * 1024 * 1024,
             max_duration_seconds: 7200.,
-            chunk_seconds: 30.,
+            chunk_seconds: 10.,
             timeout_seconds: 3600.,
         }
     }
@@ -120,6 +120,14 @@ pub struct RecordingSettings {
     pub max_duration_seconds: f64,
     #[serde(default)]
     pub recording: RecordingLimits,
+    #[serde(default)]
+    pub diarization: DiarizationSettings,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiarizationSettings {
+    pub segmentation_model: Option<std::path::PathBuf>,
+    pub embedding_model: Option<std::path::PathBuf>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StreamingSettings {
@@ -293,7 +301,15 @@ impl Settings {
             }
         }
         if let Some(v) = payload.get("stt") {
-            validate_engine_keys(v, &["max_audio_bytes", "max_duration_seconds", "recording"])?;
+            validate_engine_keys(
+                v,
+                &[
+                    "max_audio_bytes",
+                    "max_duration_seconds",
+                    "recording",
+                    "diarization",
+                ],
+            )?;
         }
         if let Some(v) = payload.get("stt_streaming") {
             validate_engine_keys(
@@ -346,6 +362,20 @@ impl ApiSettings {
 impl RecordingSettings {
     fn validate(&mut self) -> Result<()> {
         self.engine.validate()?;
+        if self.diarization.segmentation_model.is_some()
+            != self.diarization.embedding_model.is_some()
+        {
+            return Err(invalid_settings());
+        }
+        for path in [
+            &mut self.diarization.segmentation_model,
+            &mut self.diarization.embedding_model,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            normalize_absolute_path(path)?;
+        }
         if self.max_audio_bytes == 0
             || self.max_audio_bytes > 32 * 1024 * 1024
             || self.recording.max_bytes == 0

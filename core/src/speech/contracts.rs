@@ -137,7 +137,7 @@ pub trait RecordingTranscriber: Send + Sync {
         &self,
         request: RecordingRequest,
         context: &ExecutionContext,
-    ) -> Result<Transcript>;
+    ) -> Result<super::recording_workflow::contracts::DiarizedTranscript>;
 }
 #[async_trait]
 pub trait StreamEventSink: Send + Sync {

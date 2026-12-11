@@ -27,6 +27,13 @@ import AppKit
         try Task.checkCancellation()
         let transcript = try await service.transcribe()
         try Task.checkCancellation()
+        guard try service.progress() == .transcribeUtterances,
+          transcript.segments.allSatisfy({ $0.attribution.valid })
+        else { throw RecordingError.audio("Потеряны события нод или спикеры.") }
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        try encoder.encode(transcript.segments).write(
+          to: cache.appendingPathComponent("segments.json"), options: .atomic)
         try await service.cleanup()
         guard !transcript.segments.isEmpty,
           try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty

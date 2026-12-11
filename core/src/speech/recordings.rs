@@ -1,18 +1,12 @@
 use crate::{
     core::configuration::RecordingSettings,
     error::{CoreError, ErrorCode, Result},
-    runtime::contracts::ExecutionContext,
     speech::{
         audio::{AudioLimits, pcm_level, pcm_to_wav, read_wav, validate_spec, wav_error},
-        contracts::{
-            PCM_BYTES_PER_SECOND, RecognitionRequest, RecordingRequest, RecordingTranscriber,
-            SAMPLE_RATE, SAMPLE_WIDTH, SpeechRecognizer, Timing, Transcript, TranscriptSegment,
-            WAV_HEADER_BYTES, WavAudio,
-        },
+        contracts::{PCM_BYTES_PER_SECOND, SAMPLE_RATE, SAMPLE_WIDTH, WAV_HEADER_BYTES, WavAudio},
     },
 };
-use async_trait::async_trait;
-use std::{fs::File, io::BufReader, path::Path, sync::Arc};
+use std::{fs::File, io::BufReader, path::Path};
 const PAUSE_FRAME_SECONDS: f64 = 0.02;
 const PAUSE_SEARCH_SECONDS: usize = 5;
 const MIN_PAUSE_SECONDS: f64 = 0.3;
@@ -40,15 +34,15 @@ pub fn pause_boundary(samples: &[u8]) -> usize {
     }
     boundary
 }
-struct RecordingReader {
+pub struct PreparedAudio {
     reader: hound::WavReader<BufReader<File>>,
-    position: u32,
-    total: u32,
-    window: u32,
+    pub info: super::recording_workflow::contracts::AudioInfo,
+    pub total: u32,
+    pub window: u32,
     snapshot: Option<WavAudio>,
 }
-impl RecordingReader {
-    fn open(path: &Path, settings: &RecordingSettings) -> Result<Self> {
+impl PreparedAudio {
+    pub fn open(path: &Path, settings: &RecordingSettings) -> Result<Self> {
         let metadata = std::fs::metadata(path).map_err(|e| {
             CoreError::caused_by(
                 ErrorCode::InvalidAudio,
@@ -74,7 +68,9 @@ impl RecordingReader {
         if total == 0 {
             return Err(CoreError::new(ErrorCode::InvalidAudio, "Запись пуста"));
         }
-        if f64::from(total) / f64::from(SAMPLE_RATE) > settings.recording.max_duration_seconds {
+        if f64::from(total) / f64::from(SAMPLE_RATE) > settings.recording.max_duration_seconds
+            || total > super::recording_workflow::contracts::MAX_RECORDING_SECONDS * SAMPLE_RATE
+        {
             return Err(CoreError::new(
                 ErrorCode::AudioLimitExceeded,
                 "Превышена длительность записи",
@@ -112,23 +108,31 @@ impl RecordingReader {
         Ok(Self {
             snapshot,
             reader,
-            position: 0,
+            info: super::recording_workflow::contracts::AudioInfo {
+                path: path.to_owned(),
+                duration_seconds: f64::from(total) / f64::from(SAMPLE_RATE),
+            },
             total,
             window,
         })
     }
-    fn next_window(&mut self) -> Result<Option<(f64, WavAudio)>> {
-        if let Some(snapshot) = self.snapshot.take() {
-            self.position = self.total;
-            return Ok(Some((0., snapshot)));
+    pub fn read(&mut self, start: u32, end: u32) -> Result<WavAudio> {
+        if start >= end || end > self.total || end - start > self.window {
+            return Err(CoreError::new(
+                ErrorCode::InvalidAudio,
+                "Недопустимый диапазон WAV",
+            ));
         }
-        if self.position >= self.total {
-            return Ok(None);
+        if start == 0
+            && end == self.total
+            && let Some(audio) = self.snapshot.take()
+        {
+            return Ok(audio);
         }
         self.reader
-            .seek(self.position)
+            .seek(start)
             .map_err(|e| CoreError::caused_by(ErrorCode::InvalidAudio, "Ошибка позиции WAV", e))?;
-        let count = self.window.min(self.total - self.position);
+        let count = end - start;
         let mut bytes = Vec::with_capacity(count as usize * SAMPLE_WIDTH);
         for sample in self.reader.samples::<i16>().take(count as usize) {
             bytes.extend_from_slice(&sample.map_err(wav_error)?.to_le_bytes());
@@ -139,125 +143,6 @@ impl RecordingReader {
                 "Запись содержит неполные данные",
             ));
         }
-        let boundary = if count == self.window {
-            pause_boundary(&bytes)
-        } else {
-            bytes.len()
-        };
-        let offset = f64::from(self.position) / f64::from(SAMPLE_RATE);
-        self.position += (boundary / SAMPLE_WIDTH) as u32;
-        Ok(Some((offset, pcm_to_wav(&bytes[..boundary])?)))
-    }
-}
-/// Ожидание отменяется, но владение файлом остаётся у читающей задачи до её завершения.
-async fn next_window(
-    reader: RecordingReader,
-    context: &ExecutionContext,
-) -> Result<(RecordingReader, Option<(f64, WavAudio)>)> {
-    let mut reading = tokio::task::spawn_blocking(move || {
-        let mut reader = reader;
-        let chunk = reader.next_window();
-        (reader, chunk)
-    });
-    let result = context
-        .run(async {
-            (&mut reading).await.map_err(|e| {
-                CoreError::caused_by(ErrorCode::InvalidAudio, "Ошибка чтения аудио", e)
-            })
-        })
-        .await;
-    match result {
-        Ok((reader, chunk)) => Ok((reader, chunk?)),
-        Err(error) => {
-            if !reading.is_finished() {
-                let _completed = reading.await;
-            }
-            Err(error)
-        }
-    }
-}
-pub struct ChunkedRecordingTranscriber {
-    pub recognizer: Arc<dyn SpeechRecognizer>,
-    pub settings: RecordingSettings,
-}
-#[async_trait]
-impl RecordingTranscriber for ChunkedRecordingTranscriber {
-    async fn transcribe_recording(
-        &self,
-        request: RecordingRequest,
-        context: &ExecutionContext,
-    ) -> Result<Transcript> {
-        context.check()?;
-        let path = request.audio_path;
-        let settings = self.settings.clone();
-        let mut opening =
-            tokio::task::spawn_blocking(move || RecordingReader::open(&path, &settings));
-        let result = context
-            .run(async {
-                (&mut opening).await.map_err(|e| {
-                    CoreError::caused_by(ErrorCode::InvalidAudio, "Ошибка открытия записи", e)
-                })?
-            })
-            .await;
-        let mut reader = match result {
-            Ok(reader) => reader,
-            Err(error) => {
-                if !opening.is_finished() {
-                    let _completed = opening.await;
-                }
-                return Err(error);
-            }
-        };
-        let mut texts = Vec::new();
-        let mut segments = Vec::new();
-        loop {
-            let (next, chunk) = next_window(reader, context).await?;
-            reader = next;
-            let Some((offset, audio)) = chunk else {
-                break;
-            };
-            context.check()?;
-            if audio.silent {
-                continue;
-            }
-            let duration = audio.duration_seconds;
-            let result = context
-                .run(self.recognizer.transcribe(
-                    RecognitionRequest {
-                        audio,
-                        language: request.language,
-                    },
-                    context,
-                ))
-                .await?;
-            let text = result.text.trim();
-            if !text.is_empty() {
-                texts.push(text.to_owned());
-                let relative = if result.segments.is_empty() {
-                    vec![TranscriptSegment {
-                        start_seconds: 0.,
-                        end_seconds: duration,
-                        text: text.into(),
-                        timing: Timing::Chunk,
-                    }]
-                } else {
-                    result.segments
-                };
-                for mut segment in relative {
-                    segment.validate()?;
-                    segment.start_seconds += offset;
-                    segment.end_seconds += offset;
-                    segments.push(segment);
-                }
-            }
-            context
-                .progress(format!("Обработано {:.1} с записи", offset + duration))
-                .await?;
-        }
-        context.check()?;
-        Ok(Transcript {
-            text: texts.join("\n"),
-            segments,
-        })
+        pcm_to_wav(&bytes)
     }
 }

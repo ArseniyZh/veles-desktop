@@ -7,10 +7,11 @@
 
 - `Contents/MacOS/veles-core` — Rust release-бинарник;
 - `Contents/Frameworks/libonnxruntime.dylib` — нативный CPU runtime;
+- `Contents/Frameworks/libsherpa-onnx-c-api.dylib` — диаризация без TTS;
 - `Contents/Resources/gigaam_v3.onnx` — малый граф подготовки сигнала;
 - manifest, SHA-256 ресурсов и тексты лицензий.
 
-Python, виртуальное окружение и обученные веса не включаются. Веса GigaAM и Whisper
+Python, виртуальное окружение и обученные веса не включаются. Веса GigaAM, Pyannote, TitaNet и Whisper
 остаются во внешнем каталоге. Helper запускается без checkout и установленного Rust.
 Минимальная ОС — macOS 14, архитектура arm64. Этот target не собирает другие
 готовые дистрибутивы.
@@ -61,3 +62,9 @@ VELES_CORE_BUNDLE="$(cd tmp/bundle/VelesCore.app/Contents/MacOS && pwd -P)/veles
 Desktop запускает встроенный CLI по запросу расшифровки записи. Его sandbox,
 подготовка аудио, хранение результата и проверки описаны в
 [контракте Desktop](../../desktop/docs/transcription.md).
+
+`scripts/diarization-runtime.sh` закрепляет macOS arm64 no-TTS библиотеку sherpa-onnx
+2.0.4 и SHA-256 архива. Её ссылка на ORT заменяется на `@loader_path/libonnxruntime.dylib`,
+поэтому второй ONNX Runtime не поставляется. `SHERPA_ONNX_DYLIB_PATH` позволяет явно
+выбрать библиотеку при разработке. Автоматическая подготовка sherpa пока только для
+macOS arm64; для других платформ Core требуется самостоятельно подготовленный C API.

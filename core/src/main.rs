@@ -19,6 +19,41 @@ fn main() -> ExitCode {
         };
     }
     let cli = Cli::parse();
+    if let Command::DiarizationWorker {
+        audio_path,
+        segmentation,
+        embedding,
+        threads,
+        parent_pid,
+    } = &cli.command
+    {
+        configure_logging(LogLevel::INFO);
+        #[cfg(unix)]
+        let _parent_watch = match parent_pid
+            .map(veles_core::speech::adapters::process::ParentWatch::start)
+            .transpose()
+        {
+            Ok(watch) => watch,
+            Err(error) => {
+                tracing::error!(error=?error,"Ошибка наблюдения за Core");
+                return ExitCode::FAILURE;
+            }
+        };
+        #[cfg(not(unix))]
+        let _ = parent_pid;
+        return match veles_core::speech::adapters::diarization::worker::run(
+            audio_path,
+            segmentation,
+            embedding,
+            *threads,
+        ) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                tracing::error!(error=?error,"Ошибка worker диаризации");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if let Command::GigaamWorker {
         model_path,
         threads,

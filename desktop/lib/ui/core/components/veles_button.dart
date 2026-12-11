@@ -12,6 +12,7 @@ class VelesButton extends StatelessWidget {
     this.variant = VelesButtonVariant.primary,
     this.isLoading = false,
     this.icon,
+    this.trailingIcon,
   });
 
   final String label;
@@ -19,6 +20,7 @@ class VelesButton extends StatelessWidget {
   final VelesButtonVariant variant;
   final bool isLoading;
   final IconData? icon;
+  final IconData? trailingIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -34,6 +36,10 @@ class VelesButton extends StatelessWidget {
           SizedBox(width: VelesMetrics.of(context).itemGap),
         ],
         Flexible(child: Text(label, textAlign: TextAlign.center)),
+        if (trailingIcon case final IconData symbol) ...[
+          SizedBox(width: VelesMetrics.of(context).itemGap),
+          Icon(symbol, size: VelesMetrics.of(context).iconSize),
+        ],
       ],
     );
     final VoidCallback? action = isLoading ? null : onPressed;

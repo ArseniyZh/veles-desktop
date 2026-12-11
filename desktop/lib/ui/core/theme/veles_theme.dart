@@ -93,6 +93,10 @@ abstract final class VelesTheme {
       colorScheme: colors,
       scaffoldBackgroundColor: colors.surface,
       canvasColor: colors.surface,
+      popupMenuTheme: PopupMenuThemeData(
+        color: colors.surface,
+        surfaceTintColor: Colors.transparent,
+      ),
       textTheme: text,
       extensions: [metrics, statusColors],
       iconTheme: IconThemeData(size: metrics.iconSize, color: colors.onSurface),

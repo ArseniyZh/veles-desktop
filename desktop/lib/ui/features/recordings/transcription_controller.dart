@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/models/recording_transcript.dart';
 import 'package:veles_desktop/data/models/transcript_segment.dart';
+import 'package:veles_desktop/data/models/transcript_format.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
 import 'package:veles_desktop/data/services/recording/transcription_native.dart';
 
@@ -61,17 +62,20 @@ class TranscriptionController extends ChangeNotifier {
     }
   }
 
-  Future<void> request(AudioRecording item) {
+  Future<void> request(
+    AudioRecording item, {
+    TranscriptFormat format = TranscriptFormat.speakers,
+  }) {
     if (!canRequest) return Future<void>.value();
     activeId = item.id;
     phase = TranscriptionPhase.preparing;
     _errors.remove(item.id);
-    _work = _perform(item);
+    _work = _perform(item, format);
     _notify();
     return _work;
   }
 
-  Future<void> _perform(AudioRecording item) async {
+  Future<void> _perform(AudioRecording item, TranscriptFormat format) async {
     try {
       await _loads[item.id];
       if (_closing) return;
@@ -96,11 +100,15 @@ class TranscriptionController extends ChangeNotifier {
         );
         phase = TranscriptionPhase.saving;
         _notify();
-        await repository.saveTranscript(saved);
+        await repository.saveTranscript(saved, format: format);
       }
       _results[item.id] = saved;
       if (!_closing && saved.hasSpeech) {
-        await native.reveal(await repository.transcriptPath(item));
+        final String path = await repository.transcriptPath(
+          item,
+          format: format,
+        );
+        if (!_closing) await native.reveal(path);
       }
     } catch (failure) {
       if (!_closing) _errors[item.id] = _message(failure);

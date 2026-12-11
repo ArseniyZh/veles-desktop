@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/models/recording_transcript.dart';
+import 'package:veles_desktop/data/models/transcript_format.dart';
+import 'package:veles_desktop/data/models/transcript_publication.dart';
 
 /// Общий файловый контракт библиотеки и проверяемых резервных копий.
 abstract final class RecordingFiles {
@@ -10,7 +12,6 @@ abstract final class RecordingFiles {
   static const manifestName = 'session.json';
   static const renameManifest = '.rename-session.json';
   static const renameAudio = '.rename-audio';
-  static const renameTranscript = '.rename-transcript';
   static const deletingSuffix = '.deleting';
   static const transcriptManifest = '.transcript.json';
   static const pendingTranscript = '.transcript-pending.json';
@@ -136,6 +137,24 @@ abstract final class RecordingFiles {
     return result;
   }
 
+  static Future<TranscriptPublication> readPublication(
+    File manifest,
+    String id,
+  ) async {
+    if (await FileSystemEntity.type(manifest.path, followLinks: false) !=
+            FileSystemEntityType.file ||
+        await manifest.length() > TranscriptPublication.maximumBytes) {
+      throw const FormatException('Недопустимый журнал расшифровки.');
+    }
+    final TranscriptPublication result = TranscriptPublication.decode(
+      await manifest.readAsString(),
+    );
+    if (result.transcript.recordingId != id) {
+      throw const FormatException('Журнал относится к другой записи.');
+    }
+    return result;
+  }
+
   /// Проверка снимка не завершает журналы и не изменяет сохраняемые файлы.
   static Future<void> validate(Directory files) async {
     final Directory library = Directory(p.join(files.path, libraryName));
@@ -194,15 +213,21 @@ abstract final class RecordingFiles {
         final File manifest = File(p.join(folder.path, name));
         if (await FileSystemEntity.type(manifest.path, followLinks: false) !=
             FileSystemEntityType.notFound) {
-          await readTranscript(manifest, id);
+          if (name == pendingTranscript) {
+            await readPublication(manifest, id);
+          } else {
+            await readTranscript(manifest, id);
+          }
           if (name == transcriptManifest &&
               updated != null &&
               item.title != updated.title) {
-            await validateRename(
-              File(p.join(folder.path, '${item.title}.txt')),
-              File(p.join(folder.path, '${updated.title}.txt')),
-              File(p.join(folder.path, renameTranscript)),
-            );
+            for (final TranscriptFormat format in TranscriptFormat.values) {
+              await validateRename(
+                File(p.join(folder.path, format.fileName(item.title))),
+                File(p.join(folder.path, format.fileName(updated.title))),
+                File(p.join(folder.path, format.renameTemporaryName)),
+              );
+            }
           }
         }
       }

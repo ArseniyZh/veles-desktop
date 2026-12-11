@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:veles_desktop/data/models/recording_transcript.dart';
 import 'package:veles_desktop/data/models/transcript_segment.dart';
+import 'package:veles_desktop/data/models/transcript_format.dart';
 
 void main() {
   RecordingTranscript transcript(List<TranscriptSegment> segments) =>
@@ -10,6 +11,40 @@ void main() {
         segments: segments,
       );
 
+  test(
+    'plain export contains only recognized text and preserves segment lines',
+    () {
+      final RecordingTranscript result = transcript(const [
+        TranscriptSegment(
+          startSeconds: 1,
+          endSeconds: 3,
+          text: ' Привет. ',
+          timing: TranscriptTiming.chunk,
+          attribution: SpeakerAttribution(1),
+        ),
+        TranscriptSegment(
+          startSeconds: 3,
+          endSeconds: 4,
+          text: '',
+          timing: TranscriptTiming.chunk,
+          attribution: OverlappingSpeech(),
+        ),
+        TranscriptSegment(
+          startSeconds: 4,
+          endSeconds: 6,
+          text: 'Как дела?',
+          timing: TranscriptTiming.chunk,
+          attribution: SpeakerAttribution(2),
+        ),
+      ]);
+      expect(result.exportText(TranscriptFormat.plain), 'Привет.\nКак дела?\n');
+      expect(
+        result.exportText(TranscriptFormat.speakers),
+        contains('[00:00:04 - 00:00:06] [спикер 2]:'),
+      );
+      expect(result.segments, hasLength(3));
+    },
+  );
   test('exports absolute timestamps and start/end markers', () {
     final RecordingTranscript result = transcript(const [
       TranscriptSegment(

@@ -8,6 +8,7 @@ import 'package:veles_desktop/app/veles_app.dart';
 import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/models/recording_transcript.dart';
 import 'package:veles_desktop/data/models/transcript_segment.dart';
+import 'package:veles_desktop/data/models/transcript_format.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
 import 'package:veles_desktop/data/services/recording/transcription_native.dart';
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
@@ -91,6 +92,21 @@ void main() {
     },
   );
 
+  test(
+    'switches export formats without preparing or running Core twice',
+    () async {
+      await controller.request(item, format: TranscriptFormat.plain);
+      expect(repository.savedFormat, TranscriptFormat.plain);
+      await controller.request(item, format: TranscriptFormat.speakers);
+      expect(native.preparations, 1);
+      expect(native.runs, 1);
+      expect(native.paths, [
+        '/recording/Без названия — текст.txt',
+        '/recording/Без названия.txt',
+      ]);
+    },
+  );
+
   test('blocks duplicate work and cancels Core before closing', () async {
     native.gate = Completer<String>();
     final Future<void> work = controller.request(item);
@@ -104,6 +120,23 @@ void main() {
     expect(repository.saved, isNull);
     expect(native.paths, isEmpty);
     expect(controller.error(item.id), isNull);
+  });
+
+  test('does not open Finder when closing during TXT creation', () async {
+    await controller.request(item);
+    native.paths.clear();
+    repository.pathGate = Completer<String>();
+    final Future<void> work = controller.request(
+      item,
+      format: TranscriptFormat.plain,
+    );
+    await Future<void>.delayed(Duration.zero);
+    final Future<void> closing = controller.close();
+    repository.pathGate!.complete('/recording/Без названия — текст.txt');
+    await Future.wait<void>([work, closing]);
+    expect(native.paths, isEmpty);
+    expect(controller.error(item.id), isNull);
+    expect(controller.busy, isFalse);
   });
 
   test(
@@ -269,49 +302,68 @@ void main() {
     },
   );
 
-  testWidgets('button shows progress and result, and fits doubled text', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(420, 400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    native.gate = Completer<String>();
-    await tester.pumpWidget(
-      VelesApp(
-        home: Builder(
-          builder: (context) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(2)),
-            child: TranscriptionButton(recording: item, controller: controller),
+  for (final TranscriptFormat format in TranscriptFormat.values) {
+    testWidgets(
+      'button selects $format, shows progress and fits doubled text',
+      (tester) async {
+        tester.view.physicalSize = const Size(420, 400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        native.gate = Completer<String>();
+        await tester.pumpWidget(
+          VelesApp(
+            home: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: TextScaler.linear(2)),
+                child: TranscriptionButton(
+                  recording: item,
+                  controller: controller,
+                ),
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+        expect(find.text('Получить расшифровку'), findsOneWidget);
+        await tester.tap(find.text('Получить расшифровку'));
+        await tester.pumpAndSettle();
+        expect(find.text('Обычный текст'), findsOneWidget);
+        expect(find.byType(PopupMenuItem<TranscriptFormat>), findsNWidgets(2));
+        await tester.tap(
+          find.text(
+            format == TranscriptFormat.plain
+                ? 'Обычный текст'
+                : 'Таймкоды и спикеры',
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Расшифровываем…'), findsOneWidget);
+        expect(
+          tester.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed,
+          isNull,
+        );
+        native.gate!.complete('Готовый результат');
+        await tester.pumpAndSettle();
+        expect(find.text('Показать расшифровку'), findsOneWidget);
+        expect(repository.savedFormat, format);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(() async {
+          await controller.close();
+          await store.close();
+        });
+      },
     );
-    expect(find.text('Получить расшифровку'), findsOneWidget);
-    await tester.tap(find.text('Получить расшифровку'));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('Расшифровываем…'), findsOneWidget);
-    expect(
-      tester.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed,
-      isNull,
-    );
-    native.gate!.complete('Готовый результат');
-    await tester.pumpAndSettle();
-    expect(find.text('Показать расшифровку'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox());
-    await tester.runAsync(() async {
-      await controller.close();
-      await store.close();
-    });
-  });
+  }
 }
 
 class _Repository extends RecordingsRepository {
   _Repository(super.store);
   RecordingTranscript? saved;
+  TranscriptFormat? savedFormat;
   Completer<RecordingTranscript?>? readGate;
+  Completer<String>? pathGate;
   int reads = 0;
   String sourcePath = '/recording/Без названия.wav';
   @override
@@ -325,15 +377,23 @@ class _Repository extends RecordingsRepository {
     AudioRecording item,
   ) async => (path: sourcePath, sha256: 'a'.padLeft(64, 'a'));
   @override
-  Future<void> saveTranscript(RecordingTranscript result) async {
+  Future<void> saveTranscript(
+    RecordingTranscript result, {
+    TranscriptFormat format = TranscriptFormat.speakers,
+  }) async {
     saved = result;
+    savedFormat = format;
   }
 
   @override
   String audioPath(AudioRecording item) => '/recording/Без названия.wav';
   @override
-  Future<String> transcriptPath(AudioRecording item) async =>
-      '/recording/Без названия.txt';
+  Future<String> transcriptPath(
+    AudioRecording item, {
+    TranscriptFormat format = TranscriptFormat.speakers,
+  }) =>
+      pathGate?.future ??
+      Future<String>.value('/recording/${format.fileName('Без названия')}');
 }
 
 class _Native extends TranscriptionNative {

@@ -7,6 +7,8 @@ import 'package:path/path.dart' as p;
 import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/models/recording_file_name.dart';
 import 'package:veles_desktop/data/models/recording_transcript.dart';
+import 'package:veles_desktop/data/models/transcript_format.dart';
+import 'package:veles_desktop/data/models/transcript_publication.dart';
 import 'package:veles_desktop/data/services/storage/recording_files.dart';
 import 'package:veles_desktop/data/services/storage/local_data_store.dart';
 
@@ -78,15 +80,17 @@ class RecordingsRepository {
     );
     if (transcriptType != FileSystemEntityType.notFound) {
       await RecordingFiles.readTranscript(transcriptManifest, current.id);
-      final FileSystemEntityType textType = await FileSystemEntity.type(
-        _textFile(folder, current).path,
-        followLinks: false,
-      );
-      if (textType != FileSystemEntityType.notFound &&
-          textType != FileSystemEntityType.file) {
-        throw const FormatException(
-          'Файл расшифровки отсутствует или заменён другим объектом.',
+      for (final TranscriptFormat format in TranscriptFormat.values) {
+        final FileSystemEntityType textType = await FileSystemEntity.type(
+          _textFile(folder, current, format).path,
+          followLinks: false,
         );
+        if (textType != FileSystemEntityType.notFound &&
+            textType != FileSystemEntityType.file) {
+          throw const FormatException(
+            'Файл расшифровки заменён другим объектом.',
+          );
+        }
       }
     }
     final String name = RecordingFileName.renamed(current.audioFileName, title);
@@ -109,15 +113,18 @@ class RecordingsRepository {
       );
     }
     final AudioRecording updated = current.withFileName(name);
-    final File oldText = _textFile(folder, current);
-    final File newText = _textFile(folder, updated);
-    if (await newText.exists() &&
-        oldText.path != newText.path &&
-        (!await oldText.exists() ||
-            !await FileSystemEntity.identical(oldText.path, newText.path))) {
-      throw const FormatException(
-        'Файл расшифровки с таким именем уже существует.',
-      );
+    for (final TranscriptFormat format in TranscriptFormat.values) {
+      final File oldText = _textFile(folder, current, format);
+      final File newText = _textFile(folder, updated, format);
+      if (await FileSystemEntity.type(newText.path, followLinks: false) !=
+              FileSystemEntityType.notFound &&
+          oldText.path != newText.path &&
+          (!await oldText.exists() ||
+              !await FileSystemEntity.identical(oldText.path, newText.path))) {
+        throw const FormatException(
+          'Файл расшифровки с таким именем уже существует.',
+        );
+      }
     }
     final File staged = File(
       p.join(folder.path, RecordingFiles.renameManifest),
@@ -250,8 +257,11 @@ class RecordingsRepository {
     item.audioFileName,
   );
 
-  File _textFile(Directory folder, AudioRecording item) =>
-      File(p.join(folder.path, '${item.title}.txt'));
+  File _textFile(
+    Directory folder,
+    AudioRecording item, [
+    TranscriptFormat format = TranscriptFormat.speakers,
+  ]) => File(p.join(folder.path, format.fileName(item.title)));
 
   Future<({String path, String sha256})> transcriptionSource(
     AudioRecording item,
@@ -294,23 +304,19 @@ class RecordingsRepository {
             _textFile(folder, saved).path,
             followLinks: false,
           );
-          if (type == FileSystemEntityType.notFound) {
-            await _writeText(folder, saved, result.formattedText);
-          } else if (type != FileSystemEntityType.file) {
+          if (type != FileSystemEntityType.notFound &&
+              type != FileSystemEntityType.file) {
             throw const FormatException(
               'Файл расшифровки заменён другим объектом.',
             );
-          } else {
+          } else if (type == FileSystemEntityType.file) {
             final String grouped = result.formattedText;
             final String previous = result.ungroupedFormattedText;
             if (grouped != previous) {
-              final List<int> previousBytes = utf8.encode(previous);
               final File text = _textFile(folder, saved);
-              // Обновляем только точный прежний экспорт, сохраняя пользовательские правки.
-              if (await text.length() == previousBytes.length &&
-                  await _digest(text.path) ==
-                      crypto.sha256.convert(previousBytes).toString()) {
-                await _writeText(folder, saved, grouped);
+              // Обновляем только прежний автоматический экспорт, сохраняя ручные правки.
+              if (await _matchesText(text, previous)) {
+                await _writeAtomically(text, grouped);
               }
             }
           }
@@ -318,9 +324,10 @@ class RecordingsRepository {
         return result;
       });
 
-  Future<void> saveTranscript(RecordingTranscript result) => store.withFiles((
-    Directory files,
-  ) async {
+  Future<void> saveTranscript(
+    RecordingTranscript result, {
+    TranscriptFormat format = TranscriptFormat.speakers,
+  }) => store.withFiles((Directory files) async {
     final String encoded = result.encode();
     final Directory folder = _folder(files, result.recordingId);
     final AudioRecording item = await RecordingFiles.read(folder);
@@ -330,64 +337,141 @@ class RecordingsRepository {
         'Аудиофайл изменился во время распознавания. Повторите попытку.',
       );
     }
+    await _finishTranscript(folder, item);
     final File manifest = File(
       p.join(folder.path, RecordingFiles.transcriptManifest),
     );
-    final FileSystemEntityType manifestType = await FileSystemEntity.type(
-      manifest.path,
-      followLinks: false,
+    final RecordingTranscript? previous = await _previousTranscript(
+      manifest,
+      item.id,
     );
-    if (manifestType != FileSystemEntityType.notFound) {
-      await RecordingFiles.readTranscript(manifest, item.id);
+    if (previous != null && previous.encode() == encoded) {
+      if (result.hasSpeech) {
+        await _ensureExport(
+          _textFile(folder, item, format),
+          result.exportText(format),
+        );
+      }
+      return;
     }
-    final FileSystemEntityType textType = await FileSystemEntity.type(
-      _textFile(folder, item).path,
-      followLinks: false,
-    );
-    if (textType != FileSystemEntityType.notFound &&
-        textType != FileSystemEntityType.file) {
-      throw const FormatException('Файл расшифровки заменён другим объектом.');
-    }
-    if (textType != FileSystemEntityType.notFound &&
-        manifestType == FileSystemEntityType.notFound) {
-      throw const FormatException(
-        'Рядом с записью уже существует текстовый файл. Переименуйте его перед сохранением расшифровки.',
+    final Set<TranscriptFormat> formats = {format};
+    for (final TranscriptFormat candidate in TranscriptFormat.values) {
+      final File text = _textFile(folder, item, candidate);
+      final FileSystemEntityType type = await FileSystemEntity.type(
+        text.path,
+        followLinks: false,
       );
+      if (type == FileSystemEntityType.notFound) continue;
+      if (type != FileSystemEntityType.file) {
+        throw const FormatException(
+          'Файл расшифровки заменён другим объектом.',
+        );
+      }
+      if (previous == null ||
+          !await _isAutomaticExport(text, previous, candidate)) {
+        throw const FormatException(
+          'Рядом с записью уже существует текстовый файл. Сохраните его отдельно перед новой расшифровкой.',
+        );
+      }
+      formats.add(candidate);
     }
     final File pending = File(
       p.join(folder.path, RecordingFiles.pendingTranscript),
     );
-    final File temporary = File('${pending.path}.tmp');
-    await temporary.writeAsString(encoded, flush: true);
-    await temporary.rename(pending.path);
+    await _writeAtomically(
+      pending,
+      TranscriptPublication(result, formats).encode(),
+    );
     await _finishTranscript(folder, item);
   });
 
-  Future<String> transcriptPath(AudioRecording item) =>
-      store.withFiles((Directory files) async {
-        final Directory folder = _folder(files, item.id);
-        return _textFile(folder, await RecordingFiles.read(folder)).path;
-      });
-
-  Future<void> _writeText(
-    Directory folder,
-    AudioRecording item,
-    String text,
-  ) async {
-    final File destination = _textFile(folder, item);
+  Future<String> transcriptPath(
+    AudioRecording item, {
+    TranscriptFormat format = TranscriptFormat.speakers,
+  }) => store.withFiles((Directory files) async {
+    final Directory folder = _folder(files, item.id);
+    final AudioRecording saved = await RecordingFiles.read(folder);
+    await _finishTranscript(folder, saved);
+    final File text = _textFile(folder, saved, format);
     final FileSystemEntityType type = await FileSystemEntity.type(
-      destination.path,
+      text.path,
       followLinks: false,
     );
     if (type != FileSystemEntityType.notFound &&
         type != FileSystemEntityType.file) {
       throw const FormatException('Файл расшифровки заменён другим объектом.');
     }
-    final File temporary = File(p.join(folder.path, '.transcript-text.tmp'));
-    await temporary.writeAsString(
-      text.trim().isEmpty ? '' : '${text.trim()}\n',
-      flush: true,
+    if (type == FileSystemEntityType.notFound) {
+      final RecordingTranscript? result = await _previousTranscript(
+        File(p.join(folder.path, RecordingFiles.transcriptManifest)),
+        saved.id,
+      );
+      if (result != null && result.hasSpeech) {
+        if (result.audioSha256 !=
+            await _digest(p.join(folder.path, saved.audioFileName))) {
+          throw const FormatException(
+            'Аудиофайл изменился. Получите новую расшифровку.',
+          );
+        }
+        await _ensureExport(text, result.exportText(format));
+      }
+    }
+    return text.path;
+  });
+
+  Future<RecordingTranscript?> _previousTranscript(
+    File manifest,
+    String id,
+  ) async {
+    if (await FileSystemEntity.type(manifest.path, followLinks: false) ==
+        FileSystemEntityType.notFound) {
+      return null;
+    }
+    return RecordingFiles.readTranscript(manifest, id);
+  }
+
+  Future<void> _ensureExport(File file, String text) async {
+    final FileSystemEntityType type = await FileSystemEntity.type(
+      file.path,
+      followLinks: false,
     );
+    if (type == FileSystemEntityType.notFound) {
+      await _writeAtomically(file, text);
+    } else if (type != FileSystemEntityType.file) {
+      throw const FormatException('Файл расшифровки заменён другим объектом.');
+    }
+  }
+
+  Future<bool> _matchesText(File file, String text) async {
+    final List<int> bytes = utf8.encode(text);
+    return await file.length() == bytes.length &&
+        await _digest(file.path) == crypto.sha256.convert(bytes).toString();
+  }
+
+  Future<bool> _isAutomaticExport(
+    File file,
+    RecordingTranscript result,
+    TranscriptFormat format,
+  ) async =>
+      await _matchesText(file, result.exportText(format)) ||
+      (format == TranscriptFormat.speakers &&
+          await _matchesText(file, result.ungroupedFormattedText));
+
+  Future<void> _writeAtomically(File destination, String content) async {
+    final File temporary = File(
+      p.join(destination.parent.path, '.transcript-write.tmp'),
+    );
+    for (final File file in [destination, temporary]) {
+      final FileSystemEntityType type = await FileSystemEntity.type(
+        file.path,
+        followLinks: false,
+      );
+      if (type != FileSystemEntityType.notFound &&
+          type != FileSystemEntityType.file) {
+        throw const FormatException('Файл результата заменён другим объектом.');
+      }
+    }
+    await temporary.writeAsString(content, flush: true);
     await temporary.rename(destination.path);
   }
 
@@ -395,30 +479,49 @@ class RecordingsRepository {
     final File pending = File(
       p.join(folder.path, RecordingFiles.pendingTranscript),
     );
-    if (!await pending.exists()) return;
-    final RecordingTranscript result = await RecordingFiles.readTranscript(
-      pending,
+    if (await FileSystemEntity.type(pending.path, followLinks: false) ==
+        FileSystemEntityType.notFound) {
+      return;
+    }
+    final TranscriptPublication publication =
+        await RecordingFiles.readPublication(pending, item.id);
+    final RecordingTranscript result = publication.transcript;
+    final File manifest = File(
+      p.join(folder.path, RecordingFiles.transcriptManifest),
+    );
+    final RecordingTranscript? previous = await _previousTranscript(
+      manifest,
       item.id,
     );
-    if (result.hasSpeech) {
-      await _writeText(folder, item, result.formattedText);
-    } else {
-      final File text = _textFile(folder, item);
+    for (final TranscriptFormat format in publication.formats) {
+      final File text = _textFile(folder, item, format);
       final FileSystemEntityType type = await FileSystemEntity.type(
         text.path,
         followLinks: false,
       );
-      if (type == FileSystemEntityType.file) {
-        await text.delete();
-      } else if (type != FileSystemEntityType.notFound) {
+      if (type == FileSystemEntityType.notFound) continue;
+      if (type != FileSystemEntityType.file ||
+          (!await _matchesText(text, result.exportText(format)) &&
+              (previous == null ||
+                  !await _isAutomaticExport(text, previous, format)))) {
         throw const FormatException(
-          'Файл расшифровки заменён другим объектом.',
+          'Файл расшифровки изменён вручную. Исходные файлы и журнал сохранены.',
         );
       }
     }
-    await pending.rename(
-      p.join(folder.path, RecordingFiles.transcriptManifest),
-    );
+    for (final TranscriptFormat format in publication.formats) {
+      final File text = _textFile(folder, item, format);
+      if (result.hasSpeech) {
+        if (!await text.exists() ||
+            !await _matchesText(text, result.exportText(format))) {
+          await _writeAtomically(text, result.exportText(format));
+        }
+      } else if (await text.exists()) {
+        await text.delete();
+      }
+    }
+    await _writeAtomically(manifest, result.encode());
+    await pending.delete();
   }
 
   Future<void> _renameTranscript(
@@ -431,18 +534,20 @@ class RecordingsRepository {
     );
     if (!await manifest.exists()) return;
     await RecordingFiles.readTranscript(manifest, current.id);
-    final File source = _textFile(folder, current);
-    final File target = _textFile(folder, updated);
-    if (source.path == target.path) return;
-    final File temporary = File(
-      p.join(folder.path, RecordingFiles.renameTranscript),
-    );
-    await RecordingFiles.validateRename(source, target, temporary);
-    if (await temporary.exists()) {
-      await temporary.rename(target.path);
-    } else if (await source.exists()) {
-      await source.rename(temporary.path);
-      await temporary.rename(target.path);
+    for (final TranscriptFormat format in TranscriptFormat.values) {
+      final File source = _textFile(folder, current, format);
+      final File target = _textFile(folder, updated, format);
+      if (source.path == target.path) continue;
+      final File temporary = File(
+        p.join(folder.path, format.renameTemporaryName),
+      );
+      await RecordingFiles.validateRename(source, target, temporary);
+      if (await temporary.exists()) {
+        await temporary.rename(target.path);
+      } else if (await source.exists()) {
+        await source.rename(temporary.path);
+        await temporary.rename(target.path);
+      }
     }
   }
 }

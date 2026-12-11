@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:veles_desktop/data/models/audio_recording.dart';
+import 'package:veles_desktop/data/models/transcript_format.dart';
 import 'package:veles_desktop/data/models/transcript_segment.dart';
 
 class RecordingTranscript {
@@ -19,11 +20,23 @@ class RecordingTranscript {
   final String recordingId;
   final String audioSha256;
   final List<TranscriptSegment> segments;
-  String get text =>
-      segments.map((TranscriptSegment item) => item.text).join('\n');
+  String get text => segments
+      .map((TranscriptSegment item) => item.text.trim())
+      .where((String text) => text.isNotEmpty)
+      .join('\n');
   bool get hasSpeech => segments.isNotEmpty;
 
   String get formattedText => _formatBlocks(_speakerBlocks);
+
+  String exportText(TranscriptFormat format) {
+    switch (format) {
+      case TranscriptFormat.plain:
+        final String plain = text;
+        return plain.isEmpty ? '' : '$plain\n';
+      case TranscriptFormat.speakers:
+        return formattedText;
+    }
+  }
 
   // Предыдущий автоматический экспорт нужен для безопасного обновления TXT.
   String get ungroupedFormattedText =>
@@ -87,22 +100,24 @@ class RecordingTranscript {
   }
 
   String encode() {
-    final String encoded = jsonEncode({
-      'version': formatVersion,
-      'recordingId': recordingId,
-      'audioSha256': audioSha256,
-      'segments': segments
-          .map((TranscriptSegment item) => item.toMap())
-          .toList(),
-    });
+    final String encoded = jsonEncode(toMap());
     if (utf8.encode(encoded).length > maximumBytes) {
       throw const FormatException('Превышен размер сохраняемой расшифровки.');
     }
     return encoded;
   }
 
-  factory RecordingTranscript.decode(String source) {
-    final Object? value = jsonDecode(source);
+  Map<String, Object> toMap() => {
+    'version': formatVersion,
+    'recordingId': recordingId,
+    'audioSha256': audioSha256,
+    'segments': segments.map((TranscriptSegment item) => item.toMap()).toList(),
+  };
+
+  factory RecordingTranscript.decode(String source) =>
+      RecordingTranscript.fromMap(jsonDecode(source));
+
+  factory RecordingTranscript.fromMap(Object? value) {
     if (value case {
       'version': final int version,
       'recordingId': final String id,

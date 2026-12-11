@@ -7,6 +7,8 @@ import 'package:path/path.dart' as p;
 import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/models/recording_file_name.dart';
 import 'package:veles_desktop/data/models/recording_transcript.dart';
+import 'package:veles_desktop/data/models/transcript_format.dart';
+import 'package:veles_desktop/data/models/transcript_publication.dart';
 import 'package:veles_desktop/data/models/transcript_segment.dart';
 import 'package:veles_desktop/data/repositories/recordings_repository.dart';
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
@@ -148,6 +150,7 @@ void main() {
   Future<RecordingTranscript> transcribe(
     AudioRecording item, {
     String text = 'Проверка расшифровки.',
+    TranscriptFormat format = TranscriptFormat.speakers,
   }) async {
     final RecordingTranscript result = RecordingTranscript(
       recordingId: item.id,
@@ -164,9 +167,288 @@ void main() {
               ),
             ],
     );
-    await repository.saveTranscript(result);
+    await repository.saveTranscript(result, format: format);
     return result;
   }
+
+  test('creates only the selected export and derives the other from unchanged JSON', () async {
+    final AudioRecording item = await publishWav();
+    final RecordingTranscript result = await transcribe(
+      item,
+      format: TranscriptFormat.plain,
+    );
+    final Directory folder = File(repository.audioPath(item)).parent;
+    final File plain = File(
+      p.join(folder.path, TranscriptFormat.plain.fileName(item.title)),
+    );
+    final File speakers = File(
+      p.join(folder.path, TranscriptFormat.speakers.fileName(item.title)),
+    );
+    final File metadata = File(p.join(folder.path, '.transcript.json'));
+    final String original = await metadata.readAsString();
+    expect(await plain.readAsString(), '${result.text}\n');
+    expect(await speakers.exists(), isFalse);
+    expect((await repository.transcript(item))?.encode(), result.encode());
+    expect(await speakers.exists(), isFalse);
+    expect(await repository.transcriptPath(item), speakers.path);
+    expect(await speakers.readAsString(), result.formattedText);
+    expect(await metadata.readAsString(), original);
+    expect(jsonDecode(original), result.toMap());
+  });
+
+  test(
+    'both edited exports survive rename, restart, backup and deletion',
+    () async {
+      final AudioRecording item = await publishWav();
+      await transcribe(item);
+      for (final TranscriptFormat format in TranscriptFormat.values) {
+        final File text = File(
+          await repository.transcriptPath(item, format: format),
+        );
+        await text.writeAsString('Ручные правки ${format.name}');
+      }
+      final AudioRecording renamed = await repository.rename(
+        item,
+        'Новая встреча',
+      );
+      await store.close();
+      store = await LocalDataStore.open(paths: paths, appVersion: 'updated');
+      repository = RecordingsRepository(store);
+      final File backup = File(p.join(sandbox.path, 'both-formats.zip'));
+      await store.exportTo(backup);
+      await repository.delete(renamed);
+      expect(await repository.list(), isEmpty);
+      await store.restoreFrom(backup);
+      for (final TranscriptFormat format in TranscriptFormat.values) {
+        final String path = await repository.transcriptPath(
+          renamed,
+          format: format,
+        );
+        expect(path, endsWith(format.fileName('Новая встреча')));
+        expect(await File(path).readAsString(), 'Ручные правки ${format.name}');
+      }
+      await repository.delete(renamed);
+      expect(
+        await File(repository.audioPath(renamed)).parent.exists(),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'repeated saving finishes the pending export before adding another',
+    () async {
+      final AudioRecording item = await publishWav();
+      final RecordingTranscript result = await transcribe(
+        item,
+        format: TranscriptFormat.plain,
+      );
+      final File plain = File(
+        await repository.transcriptPath(item, format: TranscriptFormat.plain),
+      );
+      final File pending = File(
+        p.join(plain.parent.path, '.transcript-pending.json'),
+      );
+      await plain.writeAsString('Ручные правки');
+      await pending.writeAsString(
+        TranscriptPublication(result, {TranscriptFormat.speakers}).encode(),
+      );
+      await repository.saveTranscript(result, format: TranscriptFormat.plain);
+      expect(await pending.exists(), isFalse);
+      expect(
+        await File(
+          p.join(
+            plain.parent.path,
+            TranscriptFormat.speakers.fileName(item.title),
+          ),
+        ).readAsString(),
+        result.formattedText,
+      );
+      expect(await plain.readAsString(), 'Ручные правки');
+    },
+  );
+
+  test('plain export name collision prevents moving the WAV', () async {
+    final AudioRecording item = await publishWav();
+    await transcribe(item, format: TranscriptFormat.plain);
+    final Directory folder = File(repository.audioPath(item)).parent;
+    final File occupied = File(
+      p.join(folder.path, TranscriptFormat.plain.fileName('Встреча')),
+    );
+    await occupied.writeAsString('Существующий файл');
+    await expectLater(
+      repository.rename(item, 'Встреча'),
+      throwsFormatException,
+    );
+    expect(await File(repository.audioPath(item)).exists(), isTrue);
+    expect(await occupied.readAsString(), 'Существующий файл');
+    expect(
+      await File(p.join(folder.path, '.rename-session.json')).exists(),
+      isFalse,
+    );
+  });
+
+  for (final bool published in [false, true]) {
+    test(
+      'recovers plain publication after backup with canonical JSON present: $published',
+      () async {
+        final AudioRecording item = await publishWav();
+        final RecordingTranscript result = await transcribe(
+          item,
+          format: TranscriptFormat.plain,
+        );
+        final Directory folder = File(repository.audioPath(item)).parent;
+        final File metadata = File(p.join(folder.path, '.transcript.json'));
+        final File pending = File(
+          p.join(folder.path, '.transcript-pending.json'),
+        );
+        if (!published) {
+          await metadata.delete();
+          await File(
+            await repository.transcriptPath(
+              item,
+              format: TranscriptFormat.plain,
+            ),
+          ).delete();
+        }
+        await pending.writeAsString(
+          TranscriptPublication(result, {TranscriptFormat.plain}).encode(),
+        );
+        final File backup = File(p.join(sandbox.path, 'pending-format.zip'));
+        await store.exportTo(backup);
+        await store.restoreFrom(backup);
+        await repository.list();
+        expect(await pending.exists(), isFalse);
+        expect(await metadata.readAsString(), result.encode());
+        expect(
+          await File(
+            p.join(folder.path, TranscriptFormat.plain.fileName(item.title)),
+          ).readAsString(),
+          result.exportText(TranscriptFormat.plain),
+        );
+        expect(
+          await File(
+            p.join(folder.path, TranscriptFormat.speakers.fileName(item.title)),
+          ).exists(),
+          isFalse,
+        );
+      },
+    );
+  }
+
+  test('regeneration updates automatic exports and preserves manual edits on conflict', () async {
+    final AudioRecording item = await publishWav();
+    await transcribe(item);
+    final File plain = File(
+      await repository.transcriptPath(item, format: TranscriptFormat.plain),
+    );
+    final File speakers = File(await repository.transcriptPath(item));
+    final RecordingTranscript updated = await transcribe(
+      item,
+      text: 'Обновлённый текст',
+      format: TranscriptFormat.plain,
+    );
+    expect(
+      await plain.readAsString(),
+      updated.exportText(TranscriptFormat.plain),
+    );
+    expect(await speakers.readAsString(), updated.formattedText);
+    await plain.writeAsString('Ручная версия');
+    await repository.saveTranscript(updated, format: TranscriptFormat.plain);
+    expect(await plain.readAsString(), 'Ручная версия');
+    await expectLater(
+      transcribe(item, text: 'Ещё один результат'),
+      throwsFormatException,
+    );
+    expect(await plain.readAsString(), 'Ручная версия');
+    expect(await speakers.readAsString(), updated.formattedText);
+    expect((await repository.transcript(item))?.encode(), updated.encode());
+  });
+
+  test(
+    'pending publication checks both exports before replacing either',
+    () async {
+      final AudioRecording item = await publishWav();
+      final RecordingTranscript previous = await transcribe(item);
+      final File plain = File(
+        await repository.transcriptPath(item, format: TranscriptFormat.plain),
+      );
+      final File speakers = File(await repository.transcriptPath(item));
+      await plain.writeAsString('Ручные правки');
+      final RecordingTranscript updated = RecordingTranscript(
+        recordingId: item.id,
+        audioSha256: previous.audioSha256,
+        segments: const [
+          TranscriptSegment(
+            startSeconds: 0,
+            endSeconds: 2,
+            text: 'Новый результат',
+            timing: TranscriptTiming.chunk,
+            attribution: SpeakerAttribution(1),
+          ),
+        ],
+      );
+      final File pending = File(
+        p.join(plain.parent.path, '.transcript-pending.json'),
+      );
+      await pending.writeAsString(
+        TranscriptPublication(updated, {
+          TranscriptFormat.speakers,
+          TranscriptFormat.plain,
+        }).encode(),
+      );
+      await expectLater(repository.list(), throwsFormatException);
+      await expectLater(
+        repository.saveTranscript(previous),
+        throwsFormatException,
+      );
+      expect(await plain.readAsString(), 'Ручные правки');
+      expect(await speakers.readAsString(), previous.formattedText);
+      expect(await pending.exists(), isTrue);
+      expect(
+        await File(p.join(plain.parent.path, '.transcript.json'))
+            .readAsString(),
+        previous.encode(),
+      );
+    },
+  );
+
+  test('exports a maximum length title and renames both variants', () async {
+    final AudioRecording item = await repository.rename(
+      await publishWav(),
+      'a' * 251,
+    );
+    final RecordingTranscript result = await transcribe(
+      item,
+      format: TranscriptFormat.plain,
+    );
+    final File plain = File(
+      await repository.transcriptPath(item, format: TranscriptFormat.plain),
+    );
+    expect(
+      await plain.readAsString(),
+      result.exportText(TranscriptFormat.plain),
+    );
+    await repository.transcriptPath(item);
+    final AudioRecording renamed = await repository.rename(
+      item,
+      'Короткое имя',
+    );
+    expect(await plain.exists(), isFalse);
+    expect(
+      await File(
+        await repository.transcriptPath(
+          renamed,
+          format: TranscriptFormat.plain,
+        ),
+      ).readAsString(),
+      result.exportText(TranscriptFormat.plain),
+    );
+    expect(
+      await File(await repository.transcriptPath(renamed)).readAsString(),
+      result.formattedText,
+    );
+  });
 
   test('backup preserves an interrupted audio and transcript rename', () async {
     final AudioRecording item = await publishWav();
@@ -210,6 +492,7 @@ void main() {
       expect((await repository.transcript(renamed))?.text, result.text);
       await File(newText).delete();
       expect((await repository.transcript(renamed))?.text, result.text);
+      await repository.transcriptPath(renamed);
       expect(await File(newText).readAsString(), result.formattedText);
       final File backup = File(p.join(sandbox.path, 'transcript.zip'));
       await store.exportTo(backup);
@@ -282,6 +565,7 @@ void main() {
     await text.delete();
     final RecordingTranscript? saved = await repository.transcript(item);
     expect(saved?.segments.last.startSeconds, 1.25);
+    await repository.transcriptPath(item);
     expect(await text.readAsString(), expected);
   });
 
@@ -386,35 +670,41 @@ void main() {
     },
   );
 
-  for (final int phase in [0, 1, 2]) {
-    test('recovers transcript rename after file operation $phase', () async {
-      final AudioRecording item = await publishWav();
-      final RecordingTranscript result = await transcribe(item);
-      final AudioRecording renamed = item.withFileName('Переименовано.wav');
-      final Directory folder = File(repository.audioPath(item)).parent;
-      await File(p.join(folder.path, '.rename-session.json'))
-          .writeAsString(jsonEncode(renamed.toMap()));
-      await File(repository.audioPath(item))
-          .rename(repository.audioPath(renamed));
-      if (phase >= 1) {
-        await File(await repository.transcriptPath(item))
-            .rename(p.join(folder.path, '.rename-transcript'));
-      }
-      if (phase >= 2) {
-        await File(p.join(folder.path, '.rename-transcript'))
-            .rename(p.join(folder.path, 'Переименовано.txt'));
-      }
-      await repository.list();
-      expect(
-        (await repository.list()).single.audioFileName,
-        renamed.audioFileName,
-      );
-      expect((await repository.transcript(renamed))?.text, result.text);
-      expect(
-        await File(await repository.transcriptPath(renamed)).readAsString(),
-        result.formattedText,
-      );
-    });
+  for (final TranscriptFormat format in TranscriptFormat.values) {
+    for (final int phase in [0, 1, 2]) {
+      test('recovers $format rename after file operation $phase', () async {
+        final AudioRecording item = await publishWav();
+        final RecordingTranscript result = await transcribe(
+          item,
+          format: format,
+        );
+        final AudioRecording renamed = item.withFileName('Переименовано.wav');
+        final Directory folder = File(repository.audioPath(item)).parent;
+        await File(p.join(folder.path, '.rename-session.json'))
+            .writeAsString(jsonEncode(renamed.toMap()));
+        await File(repository.audioPath(item))
+            .rename(repository.audioPath(renamed));
+        if (phase >= 1) {
+          await File(await repository.transcriptPath(item, format: format))
+              .rename(p.join(folder.path, format.renameTemporaryName));
+        }
+        if (phase >= 2) {
+          await File(p.join(folder.path, format.renameTemporaryName))
+              .rename(p.join(folder.path, format.fileName('Переименовано')));
+        }
+        await repository.list();
+        expect(
+          (await repository.list()).single.audioFileName,
+          renamed.audioFileName,
+        );
+        expect((await repository.transcript(renamed))?.text, result.text);
+        expect(
+          await File(await repository.transcriptPath(renamed, format: format))
+              .readAsString(),
+          result.exportText(format),
+        );
+      });
+    }
   }
 
   test(

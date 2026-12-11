@@ -22,6 +22,10 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
     this.brandIconSize = 40,
     this.playbackButtonSize = 40,
     this.waveformHeight = 48,
+    this.transcriptViewportHeight = 280,
+    this.transcriptFocusScale = 1.2,
+    this.transcriptActionsBreakpoint = 620,
+    this.transcriptMotion = const Duration(milliseconds: 300),
     this.audioLevelWidth = 80,
     this.recordingPanelBreakpoint = 620,
     this.playbackVolumeScale = 0.7,
@@ -47,6 +51,10 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
   final double brandIconSize;
   final double playbackButtonSize;
   final double waveformHeight;
+  final double transcriptViewportHeight;
+  final double transcriptFocusScale;
+  final double transcriptActionsBreakpoint;
+  final Duration transcriptMotion;
   final double audioLevelWidth;
   final double recordingPanelBreakpoint;
   final double playbackVolumeScale;
@@ -81,6 +89,10 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
     double? brandIconSize,
     double? playbackButtonSize,
     double? waveformHeight,
+    double? transcriptViewportHeight,
+    double? transcriptFocusScale,
+    double? transcriptActionsBreakpoint,
+    Duration? transcriptMotion,
     double? audioLevelWidth,
     double? recordingPanelBreakpoint,
     double? playbackVolumeScale,
@@ -107,6 +119,12 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
     brandIconSize: brandIconSize ?? this.brandIconSize,
     playbackButtonSize: playbackButtonSize ?? this.playbackButtonSize,
     waveformHeight: waveformHeight ?? this.waveformHeight,
+    transcriptViewportHeight:
+        transcriptViewportHeight ?? this.transcriptViewportHeight,
+    transcriptFocusScale: transcriptFocusScale ?? this.transcriptFocusScale,
+    transcriptActionsBreakpoint:
+        transcriptActionsBreakpoint ?? this.transcriptActionsBreakpoint,
+    transcriptMotion: transcriptMotion ?? this.transcriptMotion,
     audioLevelWidth: audioLevelWidth ?? this.audioLevelWidth,
     recordingPanelBreakpoint:
         recordingPanelBreakpoint ?? this.recordingPanelBreakpoint,
@@ -149,6 +167,23 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
           (other.playbackButtonSize - playbackButtonSize) * t,
       waveformHeight:
           waveformHeight + (other.waveformHeight - waveformHeight) * t,
+      transcriptViewportHeight:
+          transcriptViewportHeight +
+          (other.transcriptViewportHeight - transcriptViewportHeight) * t,
+      transcriptFocusScale:
+          transcriptFocusScale +
+          (other.transcriptFocusScale - transcriptFocusScale) * t,
+      transcriptActionsBreakpoint:
+          transcriptActionsBreakpoint +
+          (other.transcriptActionsBreakpoint - transcriptActionsBreakpoint) * t,
+      transcriptMotion: Duration(
+        microseconds:
+            (transcriptMotion.inMicroseconds +
+                    (other.transcriptMotion.inMicroseconds -
+                            transcriptMotion.inMicroseconds) *
+                        t)
+                .round(),
+      ),
       audioLevelWidth:
           audioLevelWidth + (other.audioLevelWidth - audioLevelWidth) * t,
       recordingPanelBreakpoint:

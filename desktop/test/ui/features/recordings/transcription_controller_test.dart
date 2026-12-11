@@ -14,7 +14,12 @@ import 'package:veles_desktop/data/services/recording/transcription_native.dart'
 import 'package:veles_desktop/data/services/storage/data_paths.dart';
 import 'package:veles_desktop/data/services/storage/local_data_store.dart';
 import 'package:veles_desktop/ui/features/recordings/components/transcription_button.dart';
+import 'package:veles_desktop/ui/features/recordings/components/recording_transcript_controls.dart';
+import 'package:veles_desktop/ui/features/recordings/components/transcript_feed.dart';
+import 'package:veles_desktop/ui/features/recordings/playback/playback_controller.dart';
 import 'package:veles_desktop/ui/features/recordings/transcription_controller.dart';
+
+import '../../../support/fake_playback.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -310,6 +315,77 @@ void main() {
   );
 
   for (final TranscriptFormat format in TranscriptFormat.values) {
+    testWidgets('open listening pane updates after $format transcription', (
+      WidgetTester tester,
+    ) async {
+      final FakePlayback audio = FakePlayback();
+      final PlaybackController playback = PlaybackController(
+        audioPath: repository.audioPath,
+        native: audio,
+      );
+      addTearDown(playback.dispose);
+      await playback.select(item);
+      int openings = 0;
+      try {
+        await tester.pumpWidget(
+          VelesApp(
+            home: SingleChildScrollView(
+              child: RecordingTranscriptControls(
+                recording: item,
+                transcription: controller,
+                playback: playback,
+                onOpened: () => openings++,
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Слушать с текстом'));
+        await tester.pumpAndSettle();
+        expect(find.byType(TranscriptFeed), findsNothing);
+        expect(
+          find.textContaining('«Обычный текст» или «Таймкоды и спикеры»'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Получить расшифровку'));
+        await tester.pumpAndSettle();
+        native.gate = Completer<String>();
+        await tester.tap(
+          find.text(
+            format == TranscriptFormat.plain
+                ? 'Обычный текст'
+                : 'Таймкоды и спикеры',
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(
+          find.text('Расшифровка ещё создаётся. Дождитесь завершения.'),
+          findsOneWidget,
+        );
+        native.gate!.complete('Готовая расшифровка');
+        await tester.pumpAndSettle();
+        expect(find.byType(TranscriptFeed), findsOneWidget);
+        expect(find.text('Готовая расшифровка'), findsOneWidget);
+        expect(
+          find.textContaining('Текст появится здесь автоматически'),
+          findsNothing,
+        );
+        expect(repository.savedFormat, format);
+        expect(openings, 1);
+        expect(audio.plays, 0);
+        expect(audio.seeks, isEmpty);
+        expect(tester.takeException(), isNull);
+      } finally {
+        if (native.gate case final Completer<String> gate) {
+          if (!gate.isCompleted) gate.complete('Готовая расшифровка');
+        }
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(() async {
+          await controller.close();
+          await store.close();
+        });
+      }
+    });
     testWidgets(
       'button selects $format, shows progress and fits doubled text',
       (tester) async {

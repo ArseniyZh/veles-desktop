@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:veles_desktop/data/models/recording_snapshot.dart';
 import 'package:veles_desktop/ui/core/theme/veles_metrics.dart';
@@ -26,6 +27,56 @@ class RecordingsPage extends StatefulWidget {
 class _RecordingsPageState extends State<RecordingsPage>
     with WidgetsBindingObserver {
   Timer? _dayTimer;
+  final ScrollController _scroll = ScrollController();
+  String? _revealId;
+
+  void _revealCard(String id, BuildContext cardContext) {
+    if (_revealId != id) return;
+    // onEnd вызывается до финального layout AnimatedSize; измеряем уже раскрытую карточку.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !cardContext.mounted || _revealId != id) return;
+      _revealId = null;
+      if (!_scroll.hasClients ||
+          !widget.controller.playback.expanded ||
+          widget.controller.playback.selected?.id != id) {
+        return;
+      }
+      final RenderObject? object = cardContext.findRenderObject();
+      if (object is! RenderBox || !object.attached) return;
+      final RenderAbstractViewport? viewport = RenderAbstractViewport.maybeOf(
+        object,
+      );
+      if (viewport == null) return;
+      final ScrollPosition position = _scroll.position;
+      final VelesMetrics metrics = VelesMetrics.of(context);
+      final double start = viewport.getOffsetToReveal(object, 0).offset;
+      final double top = start - metrics.pagePadding;
+      final double bottom = start + object.size.height + metrics.pagePadding;
+      final double target;
+      if (bottom - top > position.viewportDimension || top < position.pixels) {
+        target = top;
+      } else if (bottom > position.pixels + position.viewportDimension) {
+        target = bottom - position.viewportDimension;
+      } else {
+        return;
+      }
+      final double offset = target.clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (MediaQuery.disableAnimationsOf(context)) {
+        position.jumpTo(offset);
+      } else {
+        unawaited(
+          position.animateTo(
+            offset,
+            duration: metrics.transcriptMotion,
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -56,6 +107,7 @@ class _RecordingsPageState extends State<RecordingsPage>
   @override
   void dispose() {
     _dayTimer?.cancel();
+    _scroll.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -80,12 +132,13 @@ class _RecordingsPageState extends State<RecordingsPage>
               2 || 3 || 4 => 'записи',
               _ => 'записей',
             };
-      return SafeArea(
+      final Widget content = SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: metrics.contentWidth),
             child: CustomScrollView(
+              controller: _scroll,
               slivers: [
                 SliverPadding(
                   padding: EdgeInsets.all(metrics.pagePadding),
@@ -210,7 +263,18 @@ class _RecordingsPageState extends State<RecordingsPage>
                             transcription: controller.transcription,
                             firstInDay: first,
                             lastInDay: last,
-                            onSelect: () => controller.togglePlayer(recording),
+                            onSelect: () {
+                              _revealId =
+                                  controller.playback.expanded &&
+                                      controller.playback.selected?.id ==
+                                          recording.id
+                                  ? null
+                                  : recording.id;
+                              unawaited(controller.togglePlayer(recording));
+                            },
+                            onTranscriptOpened: () => _revealId = recording.id,
+                            onResizeEnd: (BuildContext cardContext) =>
+                                _revealCard(recording.id, cardContext),
                             onRename: (String name) =>
                                 controller.rename(recording, name),
                             onDelete: () => controller.delete(recording),
@@ -227,6 +291,19 @@ class _RecordingsPageState extends State<RecordingsPage>
               ],
             ),
           ),
+        ),
+      );
+      return ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: NotificationListener<UserScrollNotification>(
+          onNotification: (UserScrollNotification notification) {
+            if (notification.depth == 0 &&
+                notification.direction != ScrollDirection.idle) {
+              _revealId = null;
+            }
+            return false;
+          },
+          child: content,
         ),
       );
     },

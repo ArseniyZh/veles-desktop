@@ -48,7 +48,10 @@ Veles использует один компактный профиль для m
 | `VelesMetrics.panelPadding`, `pagePadding` | Независимые поля панели и страницы |
 | `VelesMetrics.radius`, `panelRadius`, `contentWidth`, `motion` | Форма, ширина чтения и длительность переходов |
 | `VelesMetrics.playbackVolumeWidth`, `playbackButtonSize`, `waveformHeight`, `waveformBarWidth` | Размеры управления воспроизведением и waveform |
-| `VelesMetrics.brandIconSize`, `audioLevelWidth`, `recordingPanelBreakpoint` | Иконка в шапке, компактные уровни звука и переход панели к вертикальной раскладке |
+| `VelesMetrics.transcriptViewportHeight` | Высота прокручиваемой ленты расшифровки |
+| `VelesMetrics.transcriptFocusScale`, `transcriptMotion` | Увеличение текущей реплики и длительность переходов ленты |
+| `VelesMetrics.transcriptActionsBreakpoint` | Переход панели действий расшифровки к многострочной раскладке |
+| `VelesMetrics.brandIconSize`, `audioLevelWidth`, `recordingPanelBreakpoint` | Иконка приложения, компактные уровни звука и переход панели к вертикальной раскладке |
 | `VelesTheme.create` → `TextTheme` | Размер, высота строки и начертание каждой текстовой роли |
 | `VelesTheme.dark` → `ColorScheme`, `VelesStatusColors` | Палитра и смысловые цвета |
 
@@ -150,9 +153,8 @@ flutter run -d macos -t lib/catalog/main.dart
 `VelesApp` отключает показ всех дочерних `Tooltip` через `TooltipVisibility`,
 включая стандартные подсказки компонентов; семантические подписи сохраняются.
 
-## Библиотека записей
+### Поведение списка и плеера
 
-Шапка использует существующую иконку `assets/icons/veles.png` и состояние захвата.
 Панель записи размещает кнопку рядом с источниками на широком окне и переносит
 её вниз на узком окне или при увеличении текста. Уровни звука показывают реальные
 значения: линейные пики преобразуются общей `AudioLevelScale` в шкалу

@@ -92,6 +92,7 @@ fn manifest(origin: &Origin) -> ArtifactManifest {
         id: "test-model".into(),
         revision: "revision1".into(),
         base_url: origin.url.clone(),
+        source_url: "https://example.invalid/test-model".into(),
         files: vec![ArtifactFile {
             name: "model.bin".into(),
             bytes: CONTENT.len() as u64,
@@ -249,6 +250,7 @@ fn manifests_reject_paths_reserved_files_and_invalid_hashes() {
             id: "model".into(),
             revision: "rev".into(),
             base_url: "https://example.invalid/".into(),
+            source_url: "https://example.invalid/test-model".into(),
             files: vec![ArtifactFile {
                 name: name.into(),
                 bytes: 1,
@@ -323,4 +325,209 @@ async fn invalid_hashes_and_duplicate_names_are_rejected() {
     let mut spec = manifest(&origin);
     spec.files.push(manifest(&origin).files.remove(0));
     assert!(spec.validate().is_err());
+}
+
+#[derive(Default)]
+struct PreparationEvents(tokio::sync::Mutex<Vec<veles_core::bootstrap::models::ModelPreparation>>);
+#[async_trait::async_trait]
+impl veles_core::bootstrap::models::ModelProgress for PreparationEvents {
+    async fn publish(
+        &self,
+        state: veles_core::bootstrap::models::ModelPreparation,
+    ) -> veles_core::error::Result<()> {
+        self.0.lock().await.push(state);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn inspection_is_read_only_and_detects_corruption_and_new_revision() {
+    use veles_core::{artifacts::progress::PreparationPhase, bootstrap::models::ModelSet};
+    let origin = Origin::new(Reply::Data(CONTENT.to_vec())).await;
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("absent");
+    let events = PreparationEvents::default();
+    let cancel = CancellationToken::new();
+    let models = ModelSet::new(root.clone(), vec![manifest(&origin)]);
+    let missing = models.check(&cancel, &events).await.unwrap();
+    assert_eq!(missing.phase, PreparationPhase::Required);
+    assert_eq!(missing.completed_bytes, 0);
+    assert!(!root.exists());
+    assert_eq!(origin.hits.load(Ordering::SeqCst), 0);
+    models.prepare(&cancel, &events).await.unwrap();
+    let spec = manifest(&origin);
+    let file = root.join(&spec.id).join(&spec.revision).join("model.bin");
+    std::fs::write(&file, vec![0; CONTENT.len()]).unwrap();
+    assert_eq!(
+        models.check(&cancel, &events).await.unwrap().phase,
+        PreparationPhase::Required
+    );
+    assert_eq!(origin.hits.load(Ordering::SeqCst), 1);
+    models.prepare(&cancel, &events).await.unwrap();
+    drop(origin);
+    assert_eq!(
+        models.check(&cancel, &events).await.unwrap().phase,
+        PreparationPhase::Ready
+    );
+    let mut next = spec;
+    next.revision = "revision2".into();
+    assert_eq!(
+        ModelSet::new(root, vec![next])
+            .check(&cancel, &events)
+            .await
+            .unwrap()
+            .phase,
+        PreparationPhase::Required
+    );
+}
+
+#[tokio::test]
+async fn preparation_progress_accounts_for_cached_files_and_finishes_after_verification() {
+    use veles_core::{artifacts::progress::PreparationPhase, bootstrap::models::ModelSet};
+    let origin = Origin::new(Reply::Data(CONTENT.to_vec())).await;
+    let directory = tempfile::tempdir().unwrap();
+    let first = manifest(&origin);
+    ArtifactCache::new(directory.path(), &first)
+        .unwrap()
+        .prepare(&CancellationToken::new())
+        .await
+        .unwrap();
+    let mut second = manifest(&origin);
+    second.id = "another-model".into();
+    let models = ModelSet::new(directory.path().into(), vec![first, second]);
+    let events = PreparationEvents::default();
+    let result = models
+        .prepare(&CancellationToken::new(), &events)
+        .await
+        .unwrap();
+    assert_eq!(result.total_bytes, CONTENT.len() as u64 * 2);
+    let states = events.0.lock().await;
+    assert!(
+        states
+            .windows(2)
+            .all(|pair| pair[0].completed_bytes <= pair[1].completed_bytes)
+    );
+    let verifying = states
+        .iter()
+        .position(|state| state.phase == PreparationPhase::Verifying)
+        .unwrap();
+    assert!(
+        states[..verifying]
+            .iter()
+            .all(|state| state.phase != PreparationPhase::Ready)
+    );
+    assert_eq!(states.last().unwrap().phase, PreparationPhase::Ready);
+    assert_eq!(states.last().unwrap().completed_bytes, result.total_bytes);
+    assert_eq!(origin.hits.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn failed_preparation_never_reports_ready_and_can_be_retried() {
+    use veles_core::{artifacts::progress::PreparationPhase, bootstrap::models::ModelSet};
+    let bad_origin = Origin::new(Reply::Missing).await;
+    let directory = tempfile::tempdir().unwrap();
+    let events = PreparationEvents::default();
+    let cancel = CancellationToken::new();
+    let models = ModelSet::new(directory.path().into(), vec![manifest(&bad_origin)]);
+    assert!(models.prepare(&cancel, &events).await.is_err());
+    assert!(
+        events
+            .0
+            .lock()
+            .await
+            .iter()
+            .all(|state| state.phase != PreparationPhase::Ready)
+    );
+    let origin = Origin::new(Reply::Data(CONTENT.to_vec())).await;
+    let models = ModelSet::new(directory.path().into(), vec![manifest(&origin)]);
+    assert_eq!(
+        models.prepare(&cancel, &events).await.unwrap().phase,
+        PreparationPhase::Ready
+    );
+}
+
+#[tokio::test]
+async fn preparation_errors_distinguish_http_network_and_integrity() {
+    use veles_core::artifacts::failure::PreparationFailure;
+    let missing = Origin::new(Reply::Missing).await;
+    let spec = manifest(&missing);
+    let directory = tempfile::tempdir().unwrap();
+    let failure = ArtifactCache::new(directory.path(), &spec)
+        .unwrap()
+        .prepare(&CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        PreparationFailure::from_core(&failure),
+        PreparationFailure::NotFound
+    );
+    drop(missing);
+    let failure = ArtifactCache::new(directory.path(), &spec)
+        .unwrap()
+        .prepare(&CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        PreparationFailure::from_core(&failure),
+        PreparationFailure::Network
+    );
+    let corrupt = Origin::new(Reply::Data(vec![0; CONTENT.len()])).await;
+    let spec = manifest(&corrupt);
+    let failure = ArtifactCache::new(directory.path(), &spec)
+        .unwrap()
+        .prepare(&CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        PreparationFailure::from_core(&failure),
+        PreparationFailure::Integrity
+    );
+}
+
+#[tokio::test]
+async fn http_status_and_timeout_have_specific_failure_codes() {
+    use veles_core::{artifacts::failure::PreparationFailure, error::CoreError};
+    for (status, expected) in [
+        (403, PreparationFailure::AccessDenied),
+        (429, PreparationFailure::RateLimited),
+        (503, PreparationFailure::ServerUnavailable),
+    ] {
+        let server = Router::new().route(
+            "/",
+            get(move || async move { StatusCode::from_u16(status).unwrap() }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+        let error = reqwest::get(url)
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap_err()
+            .without_url();
+        let error = CoreError::caused_by(ErrorCode::ModelUnavailable, "Скрытая диагностика", error);
+        assert_eq!(PreparationFailure::from_core(&error), expected);
+        task.abort();
+        assert!(task.await.is_err());
+    }
+    let origin = Origin::new(Reply::Interrupted).await;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_millis(50))
+        .build()
+        .unwrap();
+    let failure = match client.get(format!("{}model.bin", origin.url)).send().await {
+        Err(error) => error,
+        Ok(mut response) => loop {
+            match response.chunk().await {
+                Ok(Some(_)) => {}
+                Ok(None) => panic!("Ответ завершился без ожидаемого тайм-аута"),
+                Err(error) => break error,
+            }
+        },
+    };
+    let failure = CoreError::caused_by(ErrorCode::ModelUnavailable, "Скрытая диагностика", failure);
+    assert_eq!(
+        PreparationFailure::from_core(&failure),
+        PreparationFailure::Timeout
+    );
 }

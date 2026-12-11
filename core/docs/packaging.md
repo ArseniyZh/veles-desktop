@@ -59,6 +59,12 @@ VELES_CORE_BUNDLE="$(cd tmp/bundle/VelesCore.app/Contents/MacOS && pwd -P)/veles
 одним Git SHA, helper встраивается в Desktop, приложение подписывается и проверяется.
 Подробности — в [общей инструкции сборки](../../docs/release.md).
 Сборка подготавливает модели во внешнем кеше, но не копирует веса в helper.
+
+`check-models` проверяет весь обязательный комплект без скачивания и возвращает
+JSON готовности. `prepare-models --output-format json --progress-path <path>`
+публикует байтовый прогресс в атомарном JSON-файле; обычный `prepare-models`
+сохраняет текстовый вывод. Контракт первоначальной установки описан в
+[документации Desktop](../../desktop/docs/model-setup.md).
 Desktop запускает встроенный CLI по запросу расшифровки записи. Его sandbox,
 подготовка аудио, хранение результата и проверки описаны в
 [контракте Desktop](../../desktop/docs/transcription.md).

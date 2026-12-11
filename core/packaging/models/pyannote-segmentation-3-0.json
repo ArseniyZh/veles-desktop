@@ -2,6 +2,7 @@
   "id": "pyannote-segmentation-3-0",
   "revision": "9403a6902bb58e3d5ae8c7e77c3422de279db2e0",
   "base_url": "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/9403a6902bb58e3d5ae8c7e77c3422de279db2e0/",
+  "source_url": "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/tree/9403a6902bb58e3d5ae8c7e77c3422de279db2e0",
   "files": [
     {
       "name": "model.onnx",

@@ -2,6 +2,7 @@
   "id": "nemo-titanet-small",
   "revision": "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e",
   "base_url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/",
+  "source_url": "https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models",
   "files": [
     {"name": "nemo_en_titanet_small.onnx", "bytes": 40257283, "sha256": "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e"}
   ]

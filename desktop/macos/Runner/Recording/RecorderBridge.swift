@@ -16,6 +16,8 @@ final class RecorderBridge: NSObject {
   private let playback = AudioPlayback()
   private let waveform = WaveformExtractor()
   private let transcription = TranscriptionService()
+  private let models = ModelPreparationService()
+  private var quitTask: Task<Void, Never>?
   private var quitting = false
   private(set) var allowsTermination = false
 
@@ -31,7 +33,9 @@ final class RecorderBridge: NSObject {
         }
         do { result(try await self.handle(call)) } catch is CancellationError {
           result(
-            FlutterError(code: "cancelled", message: "Подготовка дорожки отменена.", details: nil))
+            FlutterError(code: "cancelled", message: "Операция отменена.", details: nil))
+        } catch let failure as ModelPreparationFailure {
+          result(FlutterError(code: "models_" + failure.rawValue, message: nil, details: nil))
         } catch {
           result(FlutterError(code: "recording", message: error.localizedDescription, details: nil))
         }
@@ -104,7 +108,38 @@ final class RecorderBridge: NSObject {
           "waveform-cache", isDirectory: true))
       return nil
     case "activate":
+      guard models.ready, !quitting else {
+        throw RecordingError.audio("Сначала подготовьте модели.")
+      }
       session.activate()
+      return nil
+    case "checkModels":
+      guard !quitting else { throw RecordingError.invalidSession }
+      let state: ModelPreparation
+      do { state = try await models.run(.check) } catch is CancellationError {
+        throw CancellationError()
+      } catch { throw ModelPreparationFailure.classify(error) }
+      refresh()
+      return state.channelValue
+    case "prepareModels":
+      guard !quitting else { throw RecordingError.invalidSession }
+      let state: ModelPreparation
+      do { state = try await models.run(.prepare) } catch is CancellationError {
+        throw CancellationError()
+      } catch { throw ModelPreparationFailure.classify(error) }
+      refresh()
+      return state.channelValue
+    case "modelPreparationProgress":
+      do { return try models.progress()?.channelValue } catch {
+        throw ModelPreparationFailure.classify(error)
+      }
+    case "openModelSource":
+      guard let text = arguments["url"] as? String, let url = URL(string: text),
+        ModelDownload.validSource(url), NSWorkspace.shared.open(url)
+      else { throw RecordingError.audio("Не удалось открыть источник модели в браузере.") }
+      return nil
+    case "cancelModelPreparation":
+      await models.cancel()
       return nil
     case "prepareTranscription":
       guard let path = arguments["path"] as? String else { throw RecordingError.invalidSession }
@@ -123,6 +158,9 @@ final class RecorderBridge: NSObject {
       try transcription.reveal(path: path)
       return nil
     case "start":
+      guard models.ready, !quitting else {
+        throw RecordingError.audio("Сначала подготовьте модели.")
+      }
       playback.pause()
       try await session.start()
       return nil
@@ -186,6 +224,7 @@ final class RecorderBridge: NSObject {
         window?.isVisible == true && window?.isMiniaturized == false && !NSApp.isHidden
       return state
     case "finishQuit":
+      await models.cancel()
       waveform.cancel()
       playback.close()
       allowsTermination = true
@@ -196,6 +235,7 @@ final class RecorderBridge: NSObject {
   }
 
   private func toggleRecording() async throws {
+    guard models.ready, !quitting else { return }
     if session.phase == .recording {
       try await session.stop(reason: nil)
     } else {
@@ -220,7 +260,8 @@ final class RecorderBridge: NSObject {
   private func refresh() {
     let levels = session.levels
     let state = RecordingMenuState(
-      ready: session.isReady, phase: session.phase, elapsedSeconds: session.elapsedMs / 1000,
+      ready: session.isReady && models.ready, phase: session.phase,
+      elapsedSeconds: session.elapsedMs / 1000,
       systemLevel: levels.0, microphoneLevel: levels.1, message: session.message,
       hasPendingRecording: session.completed != nil,
       systemEnabled: session.systemEnabled, microphoneEnabled: session.microphoneEnabled)
@@ -241,8 +282,13 @@ final class RecorderBridge: NSObject {
     guard !quitting else { return }
     recordingMenu.menu.cancelTracking()
     if !session.isReady {
-      allowsTermination = true
-      NSApp.terminate(nil)
+      quitting = true
+      quitTask = Task { [weak self] in
+        guard let self else { return }
+        await self.models.cancel()
+        self.allowsTermination = true
+        NSApp.terminate(nil)
+      }
       return
     }
     guard session.phase != .preparing, session.phase != .finalizing else {

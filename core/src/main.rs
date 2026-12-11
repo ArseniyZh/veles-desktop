@@ -19,6 +19,14 @@ fn main() -> ExitCode {
         };
     }
     let cli = Cli::parse();
+    let model_command = matches!(
+        &cli.command,
+        Command::CheckModels { .. }
+            | Command::PrepareModels {
+                output_format: veles_core::cli::main::OutputFormat::Json,
+                ..
+            }
+    );
     if let Command::DiarizationWorker {
         audio_path,
         segmentation,
@@ -87,6 +95,12 @@ fn main() -> ExitCode {
                 tracing::error!("{error}");
             } else {
                 tracing::error!(error=?error, "Ошибка Core");
+            }
+            if model_command {
+                return ExitCode::from(
+                    veles_core::artifacts::failure::PreparationFailure::from_core(&error)
+                        .exit_code(),
+                );
             }
             ExitCode::from(if error.code == ErrorCode::Cancelled {
                 130

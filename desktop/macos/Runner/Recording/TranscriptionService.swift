@@ -39,20 +39,16 @@ final class TranscriptionService {
   }
 
   func transcribe() async throws -> CoreTranscriber.Transcript {
-    guard job == nil, cleanupJob == nil, let work = directory,
-      let models = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-    else { throw RecordingError.invalidSession }
-    let executable = Bundle.main.bundleURL.appendingPathComponent(
-      "Contents/Helpers/VelesCore.app/Contents/MacOS/veles-core")
-    guard FileManager.default.isExecutableFile(atPath: executable.path) else {
-      throw RecordingError.audio("Встроенный Core не найден. Запустите полную сборку Veles.")
+    guard job == nil, cleanupJob == nil, let work = directory else {
+      throw RecordingError.invalidSession
     }
-    let cache = models.appendingPathComponent("Veles/models", isDirectory: true)
+    let paths = try CorePaths()
     let current = generation
     let task = Task<CoreTranscriber.Transcript?, Error>.detached(priority: .utility) {
       try await CoreTranscriber.transcribe(
-        audio: work.appendingPathComponent("input.wav"), directory: work, executable: executable,
-        models: cache)
+        audio: work.appendingPathComponent("input.wav"), directory: work,
+        executable: paths.executable,
+        models: paths.models)
     }
     job = task
     defer { if current == generation { job = nil } }

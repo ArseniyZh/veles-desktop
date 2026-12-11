@@ -434,3 +434,63 @@ fn diarization_worker_stops_on_cancellation_and_abrupt_parent_exit() {
         }
     }
 }
+
+#[test]
+fn check_models_reports_required_without_creating_cache_or_using_a_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("models");
+    let progress = dir.path().join("progress.json");
+    let result = Command::new(BINARY)
+        .args(["check-models", "--progress-path"])
+        .arg(&progress)
+        .env("VELES_MODELS_DIR", &cache)
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let state: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(state["phase"], "required");
+    let catalog = state["models"].as_array().unwrap();
+    assert_eq!(catalog.len(), 3);
+    assert_eq!(
+        catalog
+            .iter()
+            .map(|model| model["bytes"].as_u64().unwrap())
+            .sum::<u64>(),
+        state["total_bytes"].as_u64().unwrap()
+    );
+    assert!(catalog.iter().all(|model| {
+        model["source_url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://")
+    }));
+    assert_eq!(state["completed_bytes"], 0);
+    assert!(state["total_bytes"].as_u64().unwrap() > 900_000_000);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(progress).unwrap()).unwrap(),
+        state
+    );
+    assert!(!cache.exists());
+}
+
+#[test]
+fn model_failure_stdout_has_only_a_safe_code_and_a_matching_exit_status() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("not-a-directory");
+    std::fs::write(&cache, b"occupied").unwrap();
+    let result = Command::new(BINARY)
+        .args(["prepare-models", "--output-format", "json"])
+        .env("VELES_MODELS_DIR", &cache)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(29));
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&result.stdout).unwrap(),
+        json!({"error":"unknown"})
+    );
+}

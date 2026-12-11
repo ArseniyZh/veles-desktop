@@ -12,12 +12,7 @@ pub struct DiarizationModels {
 }
 pub async fn prepare_models(cancellation: &CancellationToken) -> Result<DiarizationModels> {
     let root = model_cache_directory()?;
-    let segmentation = ArtifactManifest::parse(include_str!(
-        "../../../../packaging/models/pyannote-segmentation-3-0.json"
-    ))?;
-    let embedding = ArtifactManifest::parse(include_str!(
-        "../../../../packaging/models/titanet-small.json"
-    ))?;
+    let [segmentation, embedding] = manifests()?;
     Ok(DiarizationModels {
         segmentation: ArtifactCache::new(&root, &segmentation)?
             .prepare(cancellation)
@@ -28,4 +23,13 @@ pub async fn prepare_models(cancellation: &CancellationToken) -> Result<Diarizat
             .await?
             .join("nemo_en_titanet_small.onnx"),
     })
+}
+pub fn manifests() -> Result<[ArtifactManifest; 2]> {
+    let segmentation = ArtifactManifest::parse(include_str!(
+        "../../../../packaging/models/pyannote-segmentation-3-0.json"
+    ))?;
+    let embedding = ArtifactManifest::parse(include_str!(
+        "../../../../packaging/models/titanet-small.json"
+    ))?;
+    Ok([segmentation, embedding])
 }

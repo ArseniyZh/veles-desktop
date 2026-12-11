@@ -1,4 +1,5 @@
 use super::manifest::{ArtifactFile, ArtifactManifest};
+use super::progress::{ArtifactProgress, NoProgress, PreparationPhase};
 use crate::error::{CoreError, ErrorCode, Result};
 use fs2::FileExt;
 use sha2::{Digest, Sha256};
@@ -16,6 +17,7 @@ const LOCK_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(1800);
+const PROGRESS_REPORT_INTERVAL: Duration = Duration::from_millis(100);
 const PART_PREFIX: &str = ".download-";
 
 pub struct ArtifactCache<'a> {
@@ -60,23 +62,56 @@ impl<'a> ArtifactCache<'a> {
     }
 
     pub async fn prepare(&self, cancellation: &CancellationToken) -> Result<PathBuf> {
+        self.prepare_with_progress(cancellation, &NoProgress).await
+    }
+
+    pub async fn prepare_with_progress(
+        &self,
+        cancellation: &CancellationToken,
+        progress: &dyn ArtifactProgress,
+    ) -> Result<PathBuf> {
         tokio::select! { biased;
             _ = cancellation.cancelled() => Err(CoreError::new(ErrorCode::Cancelled, "Подготовка модели отменена")),
-            result = self.install() => result,
+            result = self.install(progress) => result,
         }
     }
 
-    async fn install(&self) -> Result<PathBuf> {
+    /// Проверка не создаёт каталогов и не обращается к сети.
+    pub async fn inspect(&self, cancellation: &CancellationToken) -> Result<u64> {
+        let inspection = async {
+            let mut completed = 0;
+            for file in &self.manifest.files {
+                if self.valid_cached_file(file).await? {
+                    completed += file.bytes;
+                }
+            }
+            Ok(completed)
+        };
+        tokio::select! { biased;
+            _ = cancellation.cancelled() => Err(CoreError::new(ErrorCode::Cancelled, "Проверка моделей отменена")),
+            result = inspection => result,
+        }
+    }
+
+    async fn install(&self, progress: &dyn ArtifactProgress) -> Result<PathBuf> {
         tokio::fs::create_dir_all(&self.directory)
             .await
             .map_err(cache_error)?;
         let _lease = self.acquire_lock().await?;
         self.remove_abandoned_downloads().await?;
+        let mut completed = 0;
         for file in &self.manifest.files {
+            progress
+                .report(PreparationPhase::Checking, completed)
+                .await?;
             if !self.valid_cached_file(file).await? {
                 tracing::info!(model=%self.manifest.id, artifact=%file.name, "Загрузка файла модели");
-                self.download(file).await?;
+                self.download(file, completed, progress).await?;
             }
+            completed += file.bytes;
+            progress
+                .report(PreparationPhase::Checking, completed)
+                .await?;
         }
         Ok(self.directory.clone())
     }
@@ -146,7 +181,15 @@ impl<'a> ArtifactCache<'a> {
         Ok(format!("{:x}", digest.finalize()).eq_ignore_ascii_case(&expected.sha256))
     }
 
-    async fn download(&self, expected: &ArtifactFile) -> Result<()> {
+    async fn download(
+        &self,
+        expected: &ArtifactFile,
+        offset: u64,
+        progress: &dyn ArtifactProgress,
+    ) -> Result<()> {
+        progress
+            .report(PreparationPhase::Downloading, offset)
+            .await?;
         let url = self.base_url.join(&expected.name).map_err(cache_error)?;
         let mut response = self
             .client
@@ -175,6 +218,7 @@ impl<'a> ArtifactCache<'a> {
         let mut file = tokio::fs::File::from_std(file);
         let mut digest = Sha256::new();
         let mut received = 0u64;
+        let mut last_report = tokio::time::Instant::now();
         while let Some(chunk) = response
             .chunk()
             .await
@@ -188,7 +232,16 @@ impl<'a> ArtifactCache<'a> {
             }
             file.write_all(&chunk).await.map_err(cache_error)?;
             digest.update(&chunk);
+            if last_report.elapsed() >= PROGRESS_REPORT_INTERVAL {
+                progress
+                    .report(PreparationPhase::Downloading, offset + received)
+                    .await?;
+                last_report = tokio::time::Instant::now();
+            }
         }
+        progress
+            .report(PreparationPhase::Verifying, offset + received)
+            .await?;
         if received != expected.bytes
             || !format!("{:x}", digest.finalize()).eq_ignore_ascii_case(&expected.sha256)
         {
@@ -207,9 +260,10 @@ impl<'a> ArtifactCache<'a> {
 }
 
 fn invalid_download(name: &str) -> CoreError {
-    CoreError::new(
+    CoreError::caused_by(
         ErrorCode::ModelUnavailable,
         format!("Размер или SHA-256 файла модели не совпадает: {name}"),
+        super::failure::InvalidArtifact,
     )
 }
 

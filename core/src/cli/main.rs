@@ -91,7 +91,16 @@ pub enum Command {
     },
     #[command(hide = true)]
     LicenseReport,
-    PrepareModels,
+    PrepareModels {
+        #[arg(long, value_enum, default_value = "text")]
+        output_format: OutputFormat,
+        #[arg(long)]
+        progress_path: Option<PathBuf>,
+    },
+    CheckModels {
+        #[arg(long)]
+        progress_path: Option<PathBuf>,
+    },
     #[command(hide = true)]
     GigaamWorker {
         #[arg(long)]
@@ -139,7 +148,7 @@ pub fn configure_logging(level: LogLevel) {
         .with_ansi(false)
         .try_init();
 }
-async fn interrupted() -> Result<()> {
+pub(super) async fn interrupted() -> Result<()> {
     #[cfg(unix)]
     {
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -293,27 +302,17 @@ pub async fn run(command: Command) -> Result<i32> {
             Ok(0)
         }
         Command::HealthCheck { source } => health_check(source).await,
-        Command::PrepareModels => {
-            configure_logging(LogLevel::INFO);
-            let cancellation = tokio_util::sync::CancellationToken::new();
-            let preparation = async {
-                let directory =
-                    crate::speech::adapters::gigaam::assets::prepare_model(&cancellation).await?;
-                crate::speech::adapters::diarization::assets::prepare_models(&cancellation).await?;
-                Ok::<_, CoreError>(directory)
-            };
-            tokio::pin!(preparation);
-            let directory = tokio::select! {
-                result = &mut preparation => result?,
-                signal = interrupted() => {
-                    cancellation.cancel();
-                    return signal.map(|()| 130);
-                }
-            };
-            Output::new()?
-                .write(&(directory.display().to_string() + "\n"))
-                .await?;
-            Ok(0)
+        Command::PrepareModels {
+            output_format,
+            progress_path,
+        } => super::models::run(super::models::Action::Prepare, output_format, progress_path).await,
+        Command::CheckModels { progress_path } => {
+            super::models::run(
+                super::models::Action::Check,
+                OutputFormat::Json,
+                progress_path,
+            )
+            .await
         }
         Command::LicenseReport => {
             let text = tokio::task::spawn_blocking(crate::cli::licenses::collect)

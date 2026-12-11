@@ -10,6 +10,8 @@ import 'package:veles_desktop/data/services/storage/local_data_store.dart';
 import 'package:veles_desktop/ui/features/recordings/recording_controller.dart';
 import 'package:veles_desktop/ui/features/recordings/recordings_page.dart';
 import 'package:veles_desktop/ui/core/theme/veles_metrics.dart';
+import 'package:veles_desktop/ui/features/model_setup/model_setup_controller.dart';
+import 'package:veles_desktop/ui/features/model_setup/model_setup_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,8 +24,18 @@ Future<void> main() async {
     final RecordingController controller = RecordingController(
       RecordingsRepository(store),
     );
-    runApp(VelesApp(home: RecordingsPage(controller: controller)));
-    unawaited(controller.initialize());
+    final ModelSetupController setup = ModelSetupController(
+      onReady: controller.initialize,
+    );
+    runApp(
+      VelesApp(
+        home: ModelSetupPage(
+          controller: setup,
+          child: RecordingsPage(controller: controller),
+        ),
+      ),
+    );
+    unawaited(setup.initialize());
   } catch (error, stack) {
     FlutterError.reportError(
       FlutterErrorDetails(

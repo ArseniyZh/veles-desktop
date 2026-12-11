@@ -71,12 +71,19 @@ void main() {
       native.stage = TranscriptionStage.diarizing;
       native.gate = Completer<String>();
       final List<TranscriptionPhase> phases = [];
-      controller.addListener(() => phases.add(controller.phase));
+      final Completer<void> recognizing = Completer<void>();
+      controller.addListener(() {
+        phases.add(controller.phase);
+        if (controller.phase == TranscriptionPhase.recognizing &&
+            !recognizing.isCompleted) {
+          recognizing.complete();
+        }
+      });
       final Future<void> work = controller.request(item);
       await Future<void>.delayed(Duration.zero);
       expect(controller.phase, TranscriptionPhase.diarizing);
       native.stage = TranscriptionStage.recognizing;
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await recognizing.future.timeout(const Duration(seconds: 2));
       expect(controller.phase, TranscriptionPhase.recognizing);
       native.gate!.complete('Первая реплика.');
       await work;

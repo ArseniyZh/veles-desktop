@@ -2,11 +2,9 @@ import Foundation
 
 enum CoreTranscriber {
   static let maximumResultBytes = 16 * 1024 * 1024
-  static let maximumErrorBytes = 64 * 1024
+  static let maximumErrorBytes = CoreProcess.maximumErrorBytes
   static let maximumProgressBytes = 4096
   static let timeout: TimeInterval = 3960
-  private static let terminationGrace: TimeInterval = 10
-  private static let pollNanoseconds: UInt64 = 100_000_000
 
   private struct Configuration: Encodable {
     let schemaVersion = 1
@@ -126,33 +124,8 @@ enum CoreTranscriber {
     var environment = ProcessInfo.processInfo.environment
     environment["VELES_MODELS_DIR"] = models.path
     process.environment = environment
-    try process.run()
-    do {
-      let deadline = ProcessInfo.processInfo.systemUptime + timeout
-      while process.isRunning {
-        try Task.checkCancellation()
-        guard ProcessInfo.processInfo.systemUptime < deadline else {
-          throw RecordingError.audio("Истекло время ожидания расшифровки. Повторите попытку.")
-        }
-        _ = try checkOutputSize(output: output, errors: errors)
-        try await Task.sleep(nanoseconds: pollNanoseconds)
-      }
-      try Task.checkCancellation()
-    } catch {
-      // Очистка имеет собственный lifecycle: отменённая задача всё равно ждёт Core.
-      let cleanup = Task.detached {
-        if process.isRunning { process.terminate() }
-        let deadline = ProcessInfo.processInfo.systemUptime + terminationGrace
-        while process.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
-          try await Task.sleep(nanoseconds: pollNanoseconds)
-        }
-        if process.isRunning && kill(process.processIdentifier, SIGKILL) != 0 && errno != ESRCH {
-          throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-        while process.isRunning { try await Task.sleep(nanoseconds: pollNanoseconds) }
-      }
-      try await cleanup.value
-      throw error
+    try await CoreProcess.run(process, timeout: timeout) {
+      _ = try checkOutputSize(output: output, errors: errors)
     }
     let size = try checkOutputSize(output: output, errors: errors)
     guard process.terminationReason == .exit, process.terminationStatus == 0 else {

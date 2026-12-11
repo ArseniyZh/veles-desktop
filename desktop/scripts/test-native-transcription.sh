@@ -6,6 +6,7 @@ xcrun swiftc -warnings-as-errors -target "$(uname -m)-apple-macos14.0" -parse-as
   macos/Runner/Recording/RecordingManifest.swift \
   macos/Runner/Recording/AudioTrackWriter.swift \
   macos/Runner/Recording/TranscriptionAudio.swift \
+  macos/Runner/Recording/CoreProcess.swift \
   macos/Runner/Recording/CoreTranscriber.swift \
   macos/Runner/Recording/TranscriptionService.swift \
   test/native/TranscriptionTests.swift \

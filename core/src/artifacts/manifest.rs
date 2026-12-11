@@ -16,6 +16,7 @@ pub struct ArtifactManifest {
     pub id: String,
     pub revision: String,
     pub base_url: String,
+    pub source_url: String,
     pub files: Vec<ArtifactFile>,
 }
 
@@ -41,6 +42,20 @@ impl ArtifactManifest {
         };
         let mut names = std::collections::HashSet::new();
         if !identifier(&self.id) || !identifier(&self.revision) || self.files.is_empty() {
+            return Err(invalid_manifest());
+        }
+        let source = reqwest::Url::parse(&self.source_url).map_err(|error| {
+            CoreError::caused_by(
+                ErrorCode::Configuration,
+                "Недопустимый источник модели",
+                error,
+            )
+        })?;
+        if source.scheme() != "https"
+            || source.host_str().is_none()
+            || !source.username().is_empty()
+            || source.password().is_some()
+        {
             return Err(invalid_manifest());
         }
         for file in &self.files {

@@ -107,7 +107,6 @@ class _RecordingsPageState extends State<RecordingsPage>
                                     snapshot: snapshot,
                                     ready: controller.initialized,
                                   ),
-                                  SizedBox(height: metrics.sectionGap),
                                   if (controller.error
                                       case final String error) ...[
                                     SelectableText(

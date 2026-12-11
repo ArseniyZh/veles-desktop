@@ -15,7 +15,6 @@ class RecordingsHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final VelesMetrics metrics = VelesMetrics.of(context);
-    final ThemeData theme = Theme.of(context);
     final String? status = switch (snapshot.phase) {
       CapturePhase.recording => 'Идёт запись',
       CapturePhase.preparing => 'Подготовка записи…',
@@ -23,40 +22,23 @@ class RecordingsHeader extends StatelessWidget {
       CapturePhase.failed => 'Ошибка записи',
       CapturePhase.idle => ready ? null : 'Подготовка…',
     };
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: metrics.sectionGap,
-      runSpacing: metrics.itemGap,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Image.asset(
-              'assets/icons/veles.png',
-              width: metrics.brandIconSize,
-              height: metrics.brandIconSize,
-              excludeFromSemantics: true,
-            ),
-            SizedBox(width: metrics.itemGap),
-            Flexible(
-              child: Text('Veles', style: theme.textTheme.headlineSmall),
-            ),
-          ],
+    if (status == null) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.only(bottom: metrics.sectionGap),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: VelesStatusIndicator(
+          label: status,
+          tone:
+              snapshot.phase == CapturePhase.recording ||
+                  snapshot.phase == CapturePhase.failed
+              ? VelesStatusTone.error
+              : VelesStatusTone.neutral,
+          isBusy:
+              snapshot.phase == CapturePhase.preparing ||
+              snapshot.phase == CapturePhase.finalizing,
         ),
-        if (status case final String label)
-          VelesStatusIndicator(
-            label: label,
-            tone:
-                snapshot.phase == CapturePhase.recording ||
-                    snapshot.phase == CapturePhase.failed
-                ? VelesStatusTone.error
-                : VelesStatusTone.neutral,
-            isBusy:
-                snapshot.phase == CapturePhase.preparing ||
-                snapshot.phase == CapturePhase.finalizing,
-          ),
-      ],
+      ),
     );
   }
 }

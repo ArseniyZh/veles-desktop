@@ -45,6 +45,17 @@ fn export_does_not_overwrite_source() {
     assert!(export_environment(&p, &p).is_err());
     assert_eq!(fs::read_to_string(&p).unwrap(), content);
 }
+
+#[test]
+fn export_does_not_overwrite_source_through_a_missing_parent() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("settings.yaml");
+    let content = serde_json::to_string(&payload()).unwrap();
+    fs::write(&config, &content).unwrap();
+    let alias = directory.path().join("new-directory/../settings.yaml");
+    assert!(export_environment(&config, &alias).is_err());
+    assert_eq!(fs::read_to_string(&config).unwrap(), content);
+}
 #[test]
 fn invalid_export_preserves_snapshot() {
     let dir = tempfile::tempdir().unwrap();

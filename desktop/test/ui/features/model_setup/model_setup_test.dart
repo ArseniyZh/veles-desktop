@@ -57,6 +57,7 @@ class FakePreparation extends ModelPreparationNative {
   Completer<ModelPreparation>? pending;
   Completer<ModelPreparation?>? pendingProgress;
   Object? failure;
+  Object? cancellationFailure;
   int downloads = 0;
   int cancelled = 0;
   final List<Uri> openedSources = [];
@@ -82,10 +83,37 @@ class FakePreparation extends ModelPreparationNative {
   @override
   Future<void> cancel() async {
     cancelled++;
+    if (cancellationFailure case final Object failure) throw failure;
   }
 }
 
 void main() {
+  testWidgets('a failed cancellation preserves the progress failure', (
+    tester,
+  ) async {
+    final native = FakePreparation()
+      ..pending = Completer<ModelPreparation>()
+      ..pendingProgress = Completer<ModelPreparation?>()
+      ..cancellationFailure = PlatformException(
+        code: 'models_permission_denied',
+      );
+    final controller = ModelSetupController(
+      native: native,
+      onReady: () async {},
+    );
+    addTearDown(controller.dispose);
+    final work = controller.download();
+    await tester.pump(const Duration(milliseconds: 210));
+    native.pendingProgress!.completeError(
+      const FormatException('invalid progress'),
+    );
+    await tester.pump();
+    native.pending!.complete(readyModels);
+    await work;
+    expect(controller.error, ModelPreparationFailure.invalidResponse.message);
+    expect(controller.complete, isFalse);
+    expect(tester.takeException(), isA<PlatformException>());
+  });
   test(
     'ready cache skips downloading and activates the application once',
     () async {

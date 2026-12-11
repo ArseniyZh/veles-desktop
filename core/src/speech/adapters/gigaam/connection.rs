@@ -107,10 +107,14 @@ impl GigaAmConnection {
             Some(path) => path.clone(),
             None => super::assets::prepare_model(&context.cancellation).await?,
         };
-        if !tokio::fs::metadata(&model_path)
-            .await
-            .is_ok_and(|m| m.is_dir())
-        {
+        let metadata = tokio::fs::metadata(&model_path).await.map_err(|error| {
+            CoreError::caused_by(
+                ErrorCode::ModelUnavailable,
+                "Не удалось прочитать каталог весов GigaAM",
+                error,
+            )
+        })?;
+        if !metadata.is_dir() {
             return Err(CoreError::new(
                 ErrorCode::ModelUnavailable,
                 "Каталог локальных весов GigaAM недоступен",

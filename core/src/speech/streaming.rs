@@ -246,7 +246,10 @@ impl StreamingRecognizer for WindowedStreamingRecognizer {
             )
             .await
             {
-                Ok(result) => result?,
+                Ok(Err(delivery)) => {
+                    tracing::error!(error=?delivery,"Не удалось доставить завершающее событие STT")
+                }
+                Ok(Ok(())) => {}
                 Err(_) => tracing::warn!("Потребитель не принял завершающее событие STT"),
             }
             if error.code == ErrorCode::Cancelled {

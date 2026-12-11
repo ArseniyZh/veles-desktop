@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:isolate';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 import 'package:veles_desktop/data/models/audio_recording.dart';
 import 'package:veles_desktop/data/models/recording_transcript.dart';
@@ -16,6 +18,16 @@ abstract final class RecordingFiles {
   static const transcriptManifest = '.transcript.json';
   static const pendingTranscript = '.transcript-pending.json';
   static const maximumSessionBytes = 64 * 1024;
+
+  static Future<String> digest(String path) => Isolate.run(() async {
+    if (await FileSystemEntity.type(path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      throw const FormatException(
+        'Файл записи отсутствует или заменён другим объектом.',
+      );
+    }
+    return (await crypto.sha256.bind(File(path).openRead()).first).toString();
+  });
 
   static Future<bool> isPendingDeletion(FileSystemEntity entity) async {
     final String name = p.basename(entity.path);

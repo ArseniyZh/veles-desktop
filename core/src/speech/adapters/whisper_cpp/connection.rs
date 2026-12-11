@@ -92,10 +92,14 @@ impl WhisperCppConnection {
         let model_path = self.settings.model_path.as_ref().ok_or_else(|| {
             CoreError::new(ErrorCode::Configuration, "Не задан файл модели Whisper")
         })?;
-        if !tokio::fs::metadata(model_path)
-            .await
-            .is_ok_and(|m| m.is_file() && m.len() > 0)
-        {
+        let metadata = tokio::fs::metadata(model_path).await.map_err(|error| {
+            CoreError::caused_by(
+                ErrorCode::ModelUnavailable,
+                "Не удалось прочитать локальные веса STT-модели",
+                error,
+            )
+        })?;
+        if !metadata.is_file() || metadata.len() == 0 {
             return Err(CoreError::new(
                 ErrorCode::ModelUnavailable,
                 "Локальные веса STT-модели недоступны",

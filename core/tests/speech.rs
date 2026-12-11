@@ -662,6 +662,51 @@ async fn recording_deadline_interrupts_backend_ignoring_context() {
     assert_eq!(result.unwrap_err().code, ErrorCode::DeadlineExceeded);
 }
 struct BlockedTerminal;
+struct FailingTerminal;
+#[async_trait::async_trait]
+impl veles_core::speech::contracts::StreamEventSink for FailingTerminal {
+    async fn publish(&self, event: SpeechStreamEvent) -> veles_core::error::Result<()> {
+        if matches!(
+            event,
+            SpeechStreamEvent::Ended { .. } | SpeechStreamEvent::Failed { .. }
+        ) {
+            Err(veles_core::error::CoreError::new(
+                ErrorCode::EngineFailed,
+                "Ошибка доставки события",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[tokio::test]
+async fn invalid_audio_is_preserved_when_terminal_delivery_fails() {
+    let recognizer = WindowedStreamingRecognizer {
+        recognizer: Recognizer::new(),
+        settings: streaming_settings(),
+    };
+    let (sender, receiver) = mpsc::channel(1);
+    sender
+        .send(Ok(PcmChunk {
+            sequence: 1,
+            samples: voice(0.1),
+        }))
+        .await
+        .unwrap();
+    drop(sender);
+    let error = recognizer
+        .recognize_stream(
+            receiver,
+            None,
+            Arc::new(FailingTerminal),
+            &ExecutionContext::default(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidAudio);
+}
+
 #[async_trait::async_trait]
 impl veles_core::speech::contracts::StreamEventSink for BlockedTerminal {
     async fn publish(&self, event: SpeechStreamEvent) -> veles_core::error::Result<()> {

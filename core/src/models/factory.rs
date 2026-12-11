@@ -32,7 +32,9 @@ impl<C: ModelConnection + ?Sized> ModelConnectionFactory<C> {
             .connect(reference)
             .await?;
         if connection.reference() != reference {
-            connection.close().await?;
+            if let Err(error) = connection.close().await {
+                tracing::error!(error=?error,"Ошибка закрытия подключения с неверной моделью");
+            }
             return Err(CoreError::new(
                 ErrorCode::Configuration,
                 "Адаптер вернул подключение к другой модели",

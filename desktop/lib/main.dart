@@ -12,6 +12,7 @@ import 'package:veles_desktop/ui/features/recordings/recordings_page.dart';
 import 'package:veles_desktop/ui/core/theme/veles_metrics.dart';
 import 'package:veles_desktop/ui/features/model_setup/model_setup_controller.dart';
 import 'package:veles_desktop/ui/features/model_setup/model_setup_page.dart';
+import 'package:veles_desktop/ui/features/startup/startup_failure.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -50,9 +51,7 @@ Future<void> main() async {
         home: Builder(
           builder: (BuildContext context) => Padding(
             padding: EdgeInsets.all(VelesMetrics.of(context).pagePadding),
-            child: SelectableText(
-              'Не удалось открыть локальные данные. Исходные файлы сохранены.\n$error',
-            ),
+            child: SelectableText(startupFailureMessage(error)),
           ),
         ),
       ),

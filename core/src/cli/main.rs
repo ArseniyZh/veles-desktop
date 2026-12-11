@@ -278,6 +278,18 @@ async fn stream(
         0
     })
 }
+fn complete_application<T>(operation: Result<T>, shutdown: Result<()>) -> Result<T> {
+    match operation {
+        Ok(value) => shutdown.map(|()| value),
+        Err(error) => {
+            if let Err(cleanup) = shutdown {
+                tracing::error!(error=?cleanup,"Ошибка завершения Core после отказа операции");
+            }
+            Err(error)
+        }
+    }
+}
+
 pub async fn run(command: Command) -> Result<i32> {
     match command {
         Command::ConfigCheck { config } => {
@@ -341,9 +353,7 @@ pub async fn run(command: Command) -> Result<i32> {
             let core = CoreApplication::assemble(settings, vec![]).await?;
             let result = stream(&core, language, &ExecutionContext::default()).await;
             let closed = core.close().await;
-            let code = result?;
-            closed?;
-            Ok(code)
+            complete_application(result, closed)
         }
     }
 }
@@ -381,8 +391,7 @@ async fn serve(source: ConfigSource) -> Result<i32> {
     }
     .await;
     let closed = core.close().await;
-    result?;
-    closed?;
+    complete_application(result, closed)?;
     Ok(0)
 }
 
@@ -443,8 +452,7 @@ async fn transcribe(
         }
     };
     let closed = core.close().await;
-    let result = result?;
-    closed?;
+    let result = complete_application(result, closed)?;
     match result {
         RunResult::Completed { output, .. } => {
             let transcript: crate::speech::recording_workflow::contracts::DiarizedTranscript =
@@ -489,4 +497,31 @@ async fn health_check(source: ConfigSource) -> Result<i32> {
         return Err(CoreError::new(ErrorCode::EngineFailed, "API не готов"));
     }
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::complete_application;
+    use crate::error::{CoreError, ErrorCode};
+
+    #[test]
+    fn shutdown_preserves_the_operation_result_and_observes_close_failures() {
+        let operation_error = || CoreError::new(ErrorCode::InvalidAudio, "Исходный отказ");
+        let close_error = || CoreError::new(ErrorCode::EngineFailed, "Ошибка завершения");
+        for (operation, shutdown, expected) in [
+            (Ok(7), Ok(()), Ok(7)),
+            (Ok(7), Err(close_error()), Err(ErrorCode::EngineFailed)),
+            (Err(operation_error()), Ok(()), Err(ErrorCode::InvalidAudio)),
+            (
+                Err(operation_error()),
+                Err(close_error()),
+                Err(ErrorCode::InvalidAudio),
+            ),
+        ] {
+            assert_eq!(
+                complete_application(operation, shutdown).map_err(|error| error.code),
+                expected
+            );
+        }
+    }
 }

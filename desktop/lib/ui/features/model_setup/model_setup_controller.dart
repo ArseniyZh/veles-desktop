@@ -115,8 +115,15 @@ class ModelSetupController extends ChangeNotifier {
         _progressFailure = failure;
         try {
           await native.cancel();
-        } catch (cancelFailure) {
-          _progressFailure = cancelFailure;
+        } catch (cancelFailure, stack) {
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: cancelFailure,
+              stack: stack,
+              library: 'Veles',
+              context: ErrorDescription('при отмене подготовки моделей'),
+            ),
+          );
         }
       }
     } finally {

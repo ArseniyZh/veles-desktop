@@ -54,6 +54,7 @@ pub struct Recognizer {
     pub requests: Mutex<Vec<RecognitionRequest>>,
     pub closed: AtomicUsize,
     pub failure: Option<ErrorCode>,
+    pub close_failure: Option<ErrorCode>,
     pub text: String,
 }
 impl Recognizer {
@@ -64,6 +65,7 @@ impl Recognizer {
             requests: Mutex::new(vec![]),
             closed: AtomicUsize::new(0),
             failure: None,
+            close_failure: None,
             text: "Распознанный текст".into(),
         })
     }
@@ -75,6 +77,9 @@ impl ModelConnection for Recognizer {
     }
     async fn close(&self) -> Result<()> {
         self.closed.fetch_add(1, Ordering::SeqCst);
+        if let Some(code) = self.close_failure {
+            return Err(CoreError::new(code, "Ошибка закрытия тестового движка"));
+        }
         Ok(())
     }
 }

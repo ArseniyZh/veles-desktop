@@ -190,6 +190,24 @@ async fn missing_weights_fail_without_spawning() {
     connection.close().await.unwrap();
     assert!(engine_events(&path).is_empty());
 }
+
+#[tokio::test]
+async fn missing_model_file_keeps_the_filesystem_cause() {
+    let directory = tempfile::tempdir().unwrap();
+    let connection =
+        WhisperCppConnection::new(whisper_settings(&directory.path().join("missing"))).unwrap();
+    let error = connection
+        .prepare(&ExecutionContext::default())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ModelUnavailable);
+    assert!(
+        std::error::Error::source(&error)
+            .unwrap()
+            .is::<std::io::Error>()
+    );
+    connection.close().await.unwrap();
+}
 #[tokio::test]
 async fn model_timestamps_are_preserved() {
     let directory = tempfile::tempdir().unwrap();

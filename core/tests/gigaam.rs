@@ -11,6 +11,24 @@ use veles_core::{
     },
 };
 #[tokio::test]
+async fn missing_model_directory_keeps_the_filesystem_cause() {
+    let root = tempfile::tempdir().unwrap();
+    let mut settings: EngineSettings = serde_json::from_value(common::engine()).unwrap();
+    settings.model_path = Some(root.path().join("missing"));
+    let connection = GigaAmConnection::new(settings).unwrap();
+    let error = connection
+        .prepare(&ExecutionContext::default())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ModelUnavailable);
+    assert!(
+        std::error::Error::source(&error)
+            .unwrap()
+            .is::<std::io::Error>()
+    );
+    connection.close().await.unwrap();
+}
+#[tokio::test]
 async fn missing_weights_unsupported_language_and_closed_connection_are_explicit() {
     let settings: EngineSettings = serde_json::from_value(common::engine()).unwrap();
     let connection = GigaAmConnection::new(settings).unwrap();

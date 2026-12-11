@@ -489,7 +489,7 @@ pub fn load_configuration(path: &Path) -> Result<Settings> {
     })?;
     parse_configuration(&content)
 }
-pub fn write_private_file(path: &Path, content: &[u8]) -> Result<()> {
+fn prepare_runtime_directory(path: &Path) -> Result<PathBuf> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -501,6 +501,17 @@ pub fn write_private_file(path: &Path, content: &[u8]) -> Result<()> {
             e,
         )
     })?;
+    fs::canonicalize(parent).map_err(|error| {
+        CoreError::caused_by(
+            ErrorCode::Configuration,
+            "Не удалось определить каталог runtime",
+            error,
+        )
+    })
+}
+
+pub fn write_private_file(path: &Path, content: &[u8]) -> Result<()> {
+    let parent = prepare_runtime_directory(path)?;
     let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| {
         CoreError::caused_by(
             ErrorCode::Configuration,
@@ -534,20 +545,17 @@ pub fn export_environment(config: &Path, output: &Path) -> Result<()> {
             e,
         )
     })?;
-    let target = fs::canonicalize(output).unwrap_or_else(|_| {
-        if output.is_absolute() {
-            output.to_path_buf()
-        } else {
-            std::env::current_dir().unwrap_or_default().join(output)
-        }
-    });
-    if input == target {
+    let settings = load_configuration(config)?;
+    // Разрешаем родительский каталог после создания: путь с отсутствующим
+    // промежуточным каталогом и `..` тоже может указывать на исходный YAML.
+    let target =
+        prepare_runtime_directory(output)?.join(output.file_name().ok_or_else(invalid_settings)?);
+    if input == target || fs::canonicalize(output).is_ok_and(|path| path == input) {
         return Err(CoreError::new(
             ErrorCode::Configuration,
             "Выходной ENV-файл не должен заменять исходный YAML",
         ));
     }
-    let settings = load_configuration(config)?;
     let json = serde_json::to_vec(&settings).map_err(|e| {
         CoreError::caused_by(ErrorCode::Configuration, invalid_settings().message, e)
     })?;

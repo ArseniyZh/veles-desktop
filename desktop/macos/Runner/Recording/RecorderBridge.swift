@@ -68,6 +68,7 @@ final class RecorderBridge: NSObject {
       guard let self else { return }
       Task { do { try await self.toggleRecording() } catch { self.session.report(error) } }
     }
+    recordingMenu.onDictation = { [weak self] in self?.dictation.toggle() }
     recordingMenu.onLibrary = { [weak self] in self?.showLibrary() }
     recordingMenu.onSourceChange = { [weak self] source, enabled in
       guard let self, !self.quitting else { return }
@@ -330,7 +331,10 @@ final class RecorderBridge: NSObject {
       elapsedSeconds: session.elapsedMs / 1000,
       systemLevel: levels.0, microphoneLevel: levels.1, message: session.message,
       hasPendingRecording: session.completed != nil,
-      systemEnabled: session.systemEnabled, microphoneEnabled: session.microphoneEnabled)
+      systemEnabled: session.systemEnabled, microphoneEnabled: session.microphoneEnabled,
+      dictationEnabled: dictation.preferences.enabled, dictationReady: dictation.canStart,
+      dictationActive: dictation.session.isBusy,
+      dictationFinishing: dictation.session.phase == .finishing)
     recordingMenu.update(state)
     if let button = statusItem.button {
       statusIcon.update(button: button, state: state)

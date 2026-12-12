@@ -16,6 +16,7 @@ struct RecordingMenuTests {
     do {
       try states()
       try actions()
+      try dictation()
       try layout()
       try icons()
       try levels()
@@ -86,7 +87,9 @@ struct RecordingMenuTests {
       $0.isSeparatorItem ? nil : $0.title
     }
     try require(
-      entries == [nil, "Начать запись", nil, "Открыть приложение", "Завершить работу"],
+      entries == [
+        nil, "Начать запись", "Начать диктовку", nil, "Открыть приложение", "Завершить работу",
+      ],
       "Действие записи не отделено от общих команд приложения.")
     try activate("Начать запись", in: panel.menu)
     try activate("Открыть приложение", in: panel.menu)
@@ -106,6 +109,42 @@ struct RecordingMenuTests {
     try activate("Сохранение…", in: panel.menu)
     try require(toggles == 2, "Сохранение допускает повторную команду записи.")
     try require(!panel.menu.autoenablesItems, "AppKit может переопределить блокировку команды.")
+  }
+
+  @MainActor
+  private static func dictation() throws {
+    let panel = RecordingMenu()
+    var calls = 0
+    panel.onDictation = { calls += 1 }
+    var state = RecordingMenuState(dictationReady: true)
+    panel.update(state)
+    try activate("Начать диктовку", in: panel.menu)
+    try require(calls == 0, "Выключенная диктовка запускается из меню.")
+    state.dictationEnabled = true
+    state.dictationReady = false
+    panel.update(state)
+    try activate("Начать диктовку", in: panel.menu)
+    try require(calls == 0, "Занятость приложения не блокирует диктовку.")
+    state.dictationReady = true
+    panel.update(state)
+    try activate("Начать диктовку", in: panel.menu)
+    try require(calls == 1, "Запуск диктовки не передан сессии.")
+    state.dictationReady = false
+    state.dictationActive = true
+    panel.update(state)
+    try activate("Остановить диктовку", in: panel.menu)
+    try require(calls == 2, "Занятая сессия не допускает остановку диктовки.")
+    state.dictationFinishing = true
+    panel.update(state)
+    try activate("Завершение диктовки…", in: panel.menu)
+    try require(calls == 2, "Завершение диктовки допускает повторную команду.")
+    state.dictationActive = false
+    state.dictationFinishing = false
+    state.dictationReady = true
+    panel.update(state)
+    try require(
+      panel.menu.item(withTitle: "Начать диктовку")?.isEnabled == true,
+      "После завершения запуск не восстановлен.")
   }
 
   @MainActor

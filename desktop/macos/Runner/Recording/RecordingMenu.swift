@@ -5,6 +5,8 @@ final class RecordingMenu: NSObject, NSMenuDelegate {
   let menu = NSMenu(title: "Veles")
   let header = RecordingMenuHeader()
   private let toggle = NSMenuItem(title: "Начать запись", action: nil, keyEquivalent: "")
+  private let dictation = NSMenuItem(title: "Начать диктовку", action: nil, keyEquivalent: "")
+  var onDictation: (() -> Void)?
   var onOpen: (() -> Void)?
   var onToggle: (() -> Void)?
   var onLibrary: (() -> Void)?
@@ -26,6 +28,10 @@ final class RecordingMenu: NSObject, NSMenuDelegate {
     toggle.action = #selector(toggleRecording)
     toggle.isEnabled = false
     menu.addItem(toggle)
+    dictation.target = self
+    dictation.action = #selector(toggleDictation)
+    dictation.isEnabled = false
+    menu.addItem(dictation)
     menu.addItem(.separator())
     let library = NSMenuItem(
       title: "Открыть приложение", action: #selector(openLibrary), keyEquivalent: "")
@@ -39,6 +45,8 @@ final class RecordingMenu: NSObject, NSMenuDelegate {
   func update(_ state: RecordingMenuState) {
     toggle.title = state.actionTitle
     toggle.isEnabled = state.canToggle
+    dictation.title = state.dictationActionTitle
+    dictation.isEnabled = state.canToggleDictation
     header.update(state)
   }
 
@@ -48,6 +56,12 @@ final class RecordingMenu: NSObject, NSMenuDelegate {
     guard toggle.isEnabled else { return }
     menu.cancelTracking()
     onToggle?()
+  }
+
+  @objc private func toggleDictation() {
+    guard dictation.isEnabled else { return }
+    menu.cancelTracking()
+    onDictation?()
   }
 
   @objc private func openLibrary() {

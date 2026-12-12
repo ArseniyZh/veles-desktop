@@ -25,9 +25,20 @@ final class DictationCoordinator {
     }
     preferences.applyRegistration()
     KeyboardShortcuts.onKeyUp(for: DictationPreferences.shortcut) { [weak self] in
-      guard let self, self.preferences.enabled else { return }
-      self.session.toggle()
+      self?.toggle()
     }
+  }
+
+  var canStart: Bool {
+    guard preferences.enabled, !session.isBusy, let availability = session.availability else {
+      return false
+    }
+    return availability() == nil
+  }
+
+  func toggle() {
+    guard preferences.enabled, session.phase != .finishing else { return }
+    session.toggle()
   }
 
   func showSettings() {

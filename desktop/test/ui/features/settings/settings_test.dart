@@ -121,6 +121,35 @@ void main() {
     },
   );
 
+  testWidgets('switch thumb keeps its color on hover', (
+    WidgetTester tester,
+  ) async {
+    final SettingsController controller = SettingsController(
+      native: FakeDictation(),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      VelesApp(home: SettingsPage(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+    final BuildContext context = tester.element(find.byType(Switch));
+    final WidgetStateProperty<Color?> thumb = Theme.of(context)
+        .switchTheme
+        .thumbColor!;
+    for (final bool selected in [false, true]) {
+      for (final bool disabled in [false, true]) {
+        final Set<WidgetState> states = {
+          if (selected) WidgetState.selected,
+          if (disabled) WidgetState.disabled,
+        };
+        expect(
+          thumb.resolve({...states, WidgetState.hovered}),
+          thumb.resolve(states),
+        );
+      }
+    }
+  });
+
   testWidgets('settings fit a narrow window with enlarged text', (
     WidgetTester tester,
   ) async {

@@ -97,6 +97,17 @@ abstract final class VelesTheme {
         color: colors.surface,
         surfaceTintColor: Colors.transparent,
       ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith<Color>((states) {
+          final bool selected = states.contains(WidgetState.selected);
+          if (states.contains(WidgetState.disabled)) {
+            return selected
+                ? colors.surface
+                : colors.onSurface.withValues(alpha: 0.38);
+          }
+          return selected ? colors.onPrimary : colors.outline;
+        }),
+      ),
       textTheme: text,
       extensions: [metrics, statusColors],
       iconTheme: IconThemeData(size: metrics.iconSize, color: colors.onSurface),

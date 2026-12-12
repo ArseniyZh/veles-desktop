@@ -10,6 +10,20 @@ struct RecordingMenuState {
   var hasPendingRecording = false
   var systemEnabled = true
   var microphoneEnabled = true
+  var dictationEnabled = false
+  var dictationReady = false
+  var dictationActive = false
+  var dictationFinishing = false
+
+  var canToggleDictation: Bool {
+    dictationEnabled && !dictationFinishing && (dictationActive || dictationReady)
+  }
+
+  var dictationActionTitle: String {
+    if dictationFinishing { return "Завершение диктовки…" }
+    return dictationActive ? "Остановить диктовку" : "Начать диктовку"
+  }
+
   var sourcesMuted: Bool { !systemEnabled && !microphoneEnabled }
 
   var canToggle: Bool {

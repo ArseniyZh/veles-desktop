@@ -1,4 +1,4 @@
-# Единая локальная сборка Veles
+# Сборка и выпуск Veles
 
 Команды выполняются из корня монорепозитория. Поддерживается macOS Apple Silicon,
 минимальная ОС приложения — macOS 14. Нужны Flutter из `desktop/pubspec.yaml`,
@@ -95,9 +95,11 @@ make check
 make release-check APP_PATH=build/distribution/Veles.app
 make signing-check APP_PATH=build/distribution/Veles.app
 make release-tools-test APP_PATH=build/distribution/Veles.app
-make e2e DMG_PATH=build/distribution/Veles-0.1.0+1-macos-arm64-development.dmg
+make e2e DMG_PATH='build/distribution/Veles-<version>-macos-arm64-development.dmg'
 ```
 
+В команде `make e2e` замените `<version>` версией созданного DMG
+из `build/distribution/`. Остальные команды выполняются без этой подстановки.
 `signing-check` рассчитан на постоянную подпись, не ad-hoc.
 E2E требует активную GUI-сессию и отсутствия других экземпляров Veles.
 Образ монтируется только для чтения; приложение запускается из него, копируется
@@ -129,8 +131,11 @@ cargo test --locked --test bundle -- --ignored
 Для подписанного встроенного helper выполните из `desktop/`:
 
 ```bash
-VELES_STT_TEST_AUDIO=/absolute/path/test-speech.wav \
-bash scripts/test-sandbox-transcription.sh /absolute/path/Veles.app
+# Из desktop/: подготовьте tmp/test-speech.wav.
+# Полная сборка в build/distribution/ корня репозитория уже должна существовать.
+VELES_STT_TEST_AUDIO="$(pwd -P)/tmp/test-speech.wav" \
+bash scripts/test-sandbox-transcription.sh \
+  "$(cd ../build/distribution && pwd -P)/Veles.app"
 ```
 
 Тест использует отдельный контейнер и кеш модели, не меняет библиотеку Veles.
@@ -138,4 +143,5 @@ bash scripts/test-sandbox-transcription.sh /absolute/path/Veles.app
 в тестовый контейнер. Без готового кеша модель загружается по сети.
 Полный UI-сценарий и ограничения — в [контракте расшифровки](../desktop/docs/transcription.md).
 Запись с реальных устройств, TCC и приёмка на другом Mac проверяются отдельно.
-Сборка, подпись, нотарификация и публикация в GitHub Actions не настроены.
+Команды сборки, подписи и нотарификации запускаются вручную;
+GitHub Actions и автоматическая публикация не настроены.

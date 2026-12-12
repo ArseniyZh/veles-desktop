@@ -54,7 +54,7 @@ VELES_CORE_BUNDLE="$(cd tmp/bundle/VelesCore.app/Contents/MacOS && pwd -P)/veles
 Это проверка helper до встраивания в sandboxed Desktop; она не заменяет проверку
 вызова из самого Desktop.
 
-Текущий target собирает самостоятельный Core helper. Общий DMG собирается
+Target компонента собирает самостоятельный Core helper. Общий DMG собирается
 командой `make bundle` из корня монорепозитория: оба компонента определяются
 одним Git SHA, helper встраивается в Desktop, приложение подписывается и проверяется.
 Подробности — в [общей инструкции сборки](../../docs/release.md).
@@ -65,12 +65,13 @@ JSON готовности. `prepare-models --output-format json --progress-path 
 публикует байтовый прогресс в атомарном JSON-файле; обычный `prepare-models`
 сохраняет текстовый вывод. Контракт первоначальной установки описан в
 [документации Desktop](../../desktop/docs/model-setup.md).
-Desktop запускает встроенный CLI по запросу расшифровки записи. Его sandbox,
+Desktop использует встроенный CLI для подготовки моделей, расшифровки
+и [потоковой диктовки](../../desktop/docs/dictation.md). Его sandbox,
 подготовка аудио, хранение результата и проверки описаны в
 [контракте Desktop](../../desktop/docs/transcription.md).
 
 `scripts/diarization-runtime.sh` закрепляет macOS arm64 no-TTS библиотеку sherpa-onnx
 2.0.4 и SHA-256 архива. Её ссылка на ORT заменяется на `@loader_path/libonnxruntime.dylib`,
 поэтому второй ONNX Runtime не поставляется. `SHERPA_ONNX_DYLIB_PATH` позволяет явно
-выбрать библиотеку при разработке. Автоматическая подготовка sherpa пока только для
+выбрать библиотеку при разработке. Автоматическая подготовка sherpa поддерживается для
 macOS arm64; для других платформ Core требуется самостоятельно подготовленный C API.

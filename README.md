@@ -6,6 +6,10 @@ Veles записывает звук Mac и микрофона, распозна�
 надиктованный текст в активное поле другого приложения. Распознавание выполняется
 на вашем Mac: записи не отправляются на сервер, после загрузки моделей сеть не нужна.
 
+[**Скачать Veles для macOS · Apple Silicon**](https://github.com/ArseniyZh/veles-desktop/releases/latest)
+
+macOS 14+ · [Инструкция установки](docs/usage.md#установка-и-первый-запуск)
+
 https://github.com/user-attachments/assets/bd9a491e-923a-46f6-b279-47a42966c89f
 
 ## Возможности
@@ -24,8 +28,6 @@ https://github.com/user-attachments/assets/bd9a491e-923a-46f6-b279-47a42966c89f
 устойчивы внутри записи и не устанавливают личность человека.
 
 ## Начало работы
-
-[**Скачать Veles для macOS · Apple Silicon**](https://github.com/ArseniyZh/veles-desktop/releases/latest)
 
 Откройте DMG, скопируйте Veles в «Программы» и запустите установленную копию.
 Сборка с локальной подписью не нотарифицирована Apple. Если macOS блокирует запуск,

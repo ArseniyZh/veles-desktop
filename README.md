@@ -25,6 +25,8 @@ https://github.com/user-attachments/assets/bd9a491e-923a-46f6-b279-47a42966c89f
 
 ## Начало работы
 
+[**Скачать Veles для macOS · Apple Silicon**](https://github.com/ArseniyZh/veles-desktop/releases/latest)
+
 Откройте DMG, скопируйте Veles в «Программы» и запустите установленную копию.
 Сборка с локальной подписью не нотарифицирована Apple. Если macOS блокирует запуск,
 разрешите его через «Системные настройки → Конфиденциальность и безопасность →

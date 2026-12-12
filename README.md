@@ -1,4 +1,4 @@
-# <img src="desktop/assets/icons/4.0x/veles.png" width="40" height="40" align="middle" alt=""> Veles
+# Veles
 
 **Запись звука, локальная расшифровка и голосовой ввод для macOS.**
 

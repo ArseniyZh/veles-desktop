@@ -293,6 +293,7 @@ void main() {
       'microphoneLevel': 0,
       'systemEnabled': true,
       'microphoneEnabled': true,
+      'dictationBusy': false,
     };
     expect(
       () => RecordingSnapshot.decode({...state, 'phase': 'unknown'}),
@@ -309,6 +310,14 @@ void main() {
     );
     expect(
       () => RecordingSnapshot.decode({...state, 'systemEnabled': 'false'}),
+      throwsFormatException,
+    );
+    expect(
+      RecordingSnapshot.decode({...state, 'dictationBusy': true}).dictationBusy,
+      isTrue,
+    );
+    expect(
+      () => RecordingSnapshot.decode({...state, 'dictationBusy': 'true'}),
       throwsFormatException,
     );
   });

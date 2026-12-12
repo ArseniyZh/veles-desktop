@@ -7,6 +7,7 @@ final class TranscriptionService {
   private var job: Task<CoreTranscriber.Transcript?, Error>?
   private var cleanupJob: Task<Void, Error>?
   private var generation = 0
+  var isBusy: Bool { directory != nil || job != nil || cleanupJob != nil }
 
   func configure(root: URL) throws {
     guard self.root == nil else { throw RecordingError.invalidSession }

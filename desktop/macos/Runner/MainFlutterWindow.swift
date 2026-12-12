@@ -15,6 +15,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     appearance = NSAppearance(named: .darkAqua)
     RegisterGeneratedPlugins(registry: controller)
     recorderBridge = RecorderBridge(messenger: controller.engine.binaryMessenger, window: self)
+    recorderBridge?.registerDictationView(controller.registrar(forPlugin: "VelesDictation"))
     delegate = self
     super.awakeFromNib()
   }

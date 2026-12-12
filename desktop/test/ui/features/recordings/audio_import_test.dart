@@ -224,7 +224,10 @@ class ImportNative extends RecordingNative {
   final List<String> finished = [];
 
   @override
-  void onQuit(Future<void> Function()? callback) {
+  void onQuit(
+    Future<void> Function()? callback, {
+    void Function()? onSettings,
+  }) {
     quit = callback;
   }
 

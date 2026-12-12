@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 mkdir -p build/native-tests
 xcrun swiftc -parse-as-library \
   macos/Runner/Recording/RecordingManifest.swift \
+  macos/Runner/Recording/AudioLevelScale.swift \
   macos/Runner/Recording/AudioTrackWriter.swift \
   macos/Runner/Recording/RecordingMixer.swift \
   macos/Runner/Recording/SystemAudioRecorder.swift \

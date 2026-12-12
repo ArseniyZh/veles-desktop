@@ -145,6 +145,7 @@ pub trait StreamEventSink: Send + Sync {
 }
 #[async_trait]
 pub trait StreamingRecognizer: Send + Sync {
+    async fn prepare(&self, context: &ExecutionContext) -> Result<()>;
     async fn recognize_stream(
         &self,
         audio: PcmReceiver,

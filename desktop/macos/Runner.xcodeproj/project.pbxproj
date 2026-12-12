@@ -47,6 +47,20 @@
 		AB0000000000000000000011 /* ModelPreparationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000011; };
 		AB0000000000000000000012 /* AudioImportFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000012; };
 		AB0000000000000000000013 /* AudioImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000013; };
+		AB0000000000000000000014 /* CoreConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000014; };
+		AB0000000000000000000015 /* DictationEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000015; };
+		AB0000000000000000000016 /* DictationPCM.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000016; };
+		AB0000000000000000000017 /* DictationMicrophone.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000017; };
+		AB0000000000000000000018 /* DictationCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000018; };
+		AB0000000000000000000019 /* DictationTyper.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000019; };
+		AB000000000000000000001A /* DictationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001A; };
+		AB000000000000000000001B /* DictationPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001B; };
+		AB000000000000000000001C /* DictationPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001C; };
+		AB000000000000000000001D /* DictationCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001D; };
+		AC0000000000000000000001 /* KeyboardShortcuts in Frameworks */ = {isa = PBXBuildFile; productRef = AC0000000000000000000002; };
+		AB000000000000000000001E /* DictationShortcutFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001E; };
+		AB000000000000000000001F /* AudioLevelScale.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001F; };
+		AB0000000000000000000020 /* DictationPanelPosition.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000020; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -110,6 +124,19 @@
 		AA0000000000000000000011 /* ModelPreparationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/ModelPreparationService.swift; sourceTree = "<group>"; };
 		AA0000000000000000000012 /* AudioImportFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/AudioImportFile.swift; sourceTree = "<group>"; };
 		AA0000000000000000000013 /* AudioImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/AudioImportService.swift; sourceTree = "<group>"; };
+		AA0000000000000000000014 /* CoreConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/CoreConfiguration.swift; sourceTree = "<group>"; };
+		AA0000000000000000000015 /* DictationEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation/DictationEvent.swift; sourceTree = "<group>"; };
+		AA0000000000000000000016 /* DictationPCM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation/DictationPCM.swift; sourceTree = "<group>"; };
+		AA0000000000000000000017 /* DictationMicrophone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation/DictationMicrophone.swift; sourceTree = "<group>"; };
+		AA0000000000000000000018 /* DictationCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation/DictationCore.swift; sourceTree = "<group>"; };
+		AA0000000000000000000019 /* DictationTyper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation/DictationTyper.swift; sourceTree = "<group>"; };
+		AA000000000000000000001A /* DictationSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation/DictationSession.swift; sourceTree = "<group>"; };
+		AA000000000000000000001B /* DictationPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation/DictationPanel.swift; sourceTree = "<group>"; };
+		AA000000000000000000001C /* DictationPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation/DictationPreferences.swift; sourceTree = "<group>"; };
+		AA000000000000000000001D /* DictationCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation/DictationCoordinator.swift; sourceTree = "<group>"; };
+		AA000000000000000000001E /* DictationShortcutFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation/DictationShortcutFactory.swift; sourceTree = "<group>"; };
+		AA000000000000000000001F /* AudioLevelScale.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording/AudioLevelScale.swift; sourceTree = "<group>"; };
+		AA0000000000000000000020 /* DictationPanelPosition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation/DictationPanelPosition.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -118,6 +145,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */,
+				AC0000000000000000000001 /* KeyboardShortcuts in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -182,6 +210,19 @@
 				AA0000000000000000000008 /* WaveformExtractor.swift */,
 				AA0000000000000000000010 /* CoreProcess.swift */,
 				AA0000000000000000000011 /* ModelPreparationService.swift */,
+				AA0000000000000000000014 /* CoreConfiguration.swift */,
+				AA0000000000000000000015 /* DictationEvent.swift */,
+				AA0000000000000000000016 /* DictationPCM.swift */,
+				AA0000000000000000000017 /* DictationMicrophone.swift */,
+				AA0000000000000000000018 /* DictationCore.swift */,
+				AA0000000000000000000019 /* DictationTyper.swift */,
+				AA000000000000000000001A /* DictationSession.swift */,
+				AA000000000000000000001B /* DictationPanel.swift */,
+				AA0000000000000000000020 /* DictationPanelPosition.swift */,
+				AA000000000000000000001F /* AudioLevelScale.swift */,
+				AA000000000000000000001C /* DictationPreferences.swift */,
+				AA000000000000000000001E /* DictationShortcutFactory.swift */,
+				AA000000000000000000001D /* DictationCoordinator.swift */,
 				AA0000000000000000000013 /* AudioImportService.swift */,
 				AA0000000000000000000012 /* AudioImportFile.swift */,
 				AA000000000000000000000D /* CoreTranscriber.swift */,
@@ -238,6 +279,7 @@
 			name = Runner;
 			packageProductDependencies = (
 				78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */,
+				AC0000000000000000000002 /* KeyboardShortcuts */,
 			);
 			productName = Runner;
 			productReference = 33CC10ED2044A3C60003C045 /* Veles.app */;
@@ -280,6 +322,7 @@
 			);
 			mainGroup = 33CC10E42044A3C60003C045;
 			packageReferences = (
+				AC0000000000000000000003 /* KeyboardShortcuts */,
 				781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "FlutterGeneratedPluginSwiftPackage" */,
 			);
 			productRefGroup = 33CC10EE2044A3C60003C045 /* Products */;
@@ -353,6 +396,19 @@
 				AB0000000000000000000008 /* WaveformExtractor.swift in Sources */,
 				AB0000000000000000000010 /* CoreProcess.swift in Sources */,
 				AB0000000000000000000011 /* ModelPreparationService.swift in Sources */,
+				AB0000000000000000000014 /* CoreConfiguration.swift in Sources */,
+				AB0000000000000000000015 /* DictationEvent.swift in Sources */,
+				AB0000000000000000000016 /* DictationPCM.swift in Sources */,
+				AB0000000000000000000017 /* DictationMicrophone.swift in Sources */,
+				AB0000000000000000000018 /* DictationCore.swift in Sources */,
+				AB0000000000000000000019 /* DictationTyper.swift in Sources */,
+				AB000000000000000000001A /* DictationSession.swift in Sources */,
+				AB000000000000000000001B /* DictationPanel.swift in Sources */,
+				AB0000000000000000000020 /* DictationPanelPosition.swift in Sources */,
+				AB000000000000000000001F /* AudioLevelScale.swift in Sources */,
+				AB000000000000000000001C /* DictationPreferences.swift in Sources */,
+				AB000000000000000000001E /* DictationShortcutFactory.swift in Sources */,
+				AB000000000000000000001D /* DictationCoordinator.swift in Sources */,
 				AB0000000000000000000013 /* AudioImportService.swift in Sources */,
 				AB0000000000000000000012 /* AudioImportFile.swift in Sources */,
 				AB000000000000000000000D /* CoreTranscriber.swift in Sources */,
@@ -675,7 +731,21 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		AC0000000000000000000003 /* KeyboardShortcuts */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sindresorhus/KeyboardShortcuts";
+			requirement = {kind = exactVersion; version = 3.1.0; };
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		AC0000000000000000000002 /* KeyboardShortcuts */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AC0000000000000000000003;
+			productName = KeyboardShortcuts;
+		};
+
 		78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = FlutterGeneratedPluginSwiftPackage;

@@ -186,6 +186,11 @@ pub struct Input(unix::NativeIo);
 #[cfg(not(unix))]
 pub struct Input;
 impl Input {
+    #[cfg(all(test, unix))]
+    pub(super) fn from_fd(fd: i32) -> Result<Self> {
+        Ok(Self(unix::NativeIo::new(fd).map_err(io_error)?))
+    }
+
     pub fn new() -> Result<Self> {
         use std::io::IsTerminal;
         if std::io::stdin().is_terminal() {

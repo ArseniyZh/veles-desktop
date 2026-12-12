@@ -21,7 +21,12 @@ class RecordingController extends ChangeNotifier {
     waveform = WaveformController(audioPath: repository.audioPath);
     transcription = TranscriptionController(
       repository,
-      canStart: () => initialized && !busy && !_closing && !_disposed,
+      canStart: () =>
+          initialized &&
+          !busy &&
+          !snapshot.dictationBusy &&
+          !_closing &&
+          !_disposed,
     );
     transcription.addListener(_notifyState);
   }
@@ -33,6 +38,7 @@ class RecordingController extends ChangeNotifier {
   final RecordingsRepository repository;
   final RecordingNative native;
   RecordingSnapshot snapshot = const RecordingSnapshot();
+  void Function()? onSettings;
   List<AudioRecording> recordings = const [];
 
   String? error;
@@ -46,6 +52,7 @@ class RecordingController extends ChangeNotifier {
       !_closing &&
       !_disposed &&
       !transcription.busy &&
+      !snapshot.dictationBusy &&
       snapshot.completed == null &&
       snapshot.phase != CapturePhase.recording &&
       snapshot.phase != CapturePhase.preparing &&
@@ -62,7 +69,7 @@ class RecordingController extends ChangeNotifier {
     if (_disposed) {
       return;
     }
-    native.onQuit(_quit);
+    native.onQuit(_quit, onSettings: () => onSettings?.call());
     try {
       await native.configure(repository.working.path);
       if (_disposed) {
@@ -117,10 +124,14 @@ class RecordingController extends ChangeNotifier {
       if (_disposed || _closing || revision != _sourceRevision) {
         return;
       }
+      final bool dictationChanged =
+          snapshot.dictationBusy != updated.dictationBusy;
       snapshot = updated;
       capture.value = snapshot;
+      if (dictationChanged) _notifyState();
       await playback.setBlocked(
-        snapshot.phase == CapturePhase.recording ||
+        snapshot.dictationBusy ||
+            snapshot.phase == CapturePhase.recording ||
             snapshot.phase == CapturePhase.preparing,
       );
       await _publishCompleted();
@@ -153,6 +164,7 @@ class RecordingController extends ChangeNotifier {
   }
 
   Future<void> toggle() => _perform(() async {
+    if (snapshot.dictationBusy) return;
     if (snapshot.phase == CapturePhase.recording) {
       await native.stop();
     } else {

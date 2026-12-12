@@ -34,8 +34,8 @@ PLIST
 cp "$audio" "$app/Contents/Resources/speech.wav"
 ditto "$source_app/Contents/Helpers/VelesCore.app" "$app/Contents/Helpers/VelesCore.app"
 xcrun swiftc -warnings-as-errors -target "$(uname -m)-apple-macos14.0" -parse-as-library \
-  macos/Runner/Recording/RecordingManifest.swift macos/Runner/Recording/AudioTrackWriter.swift \
-  macos/Runner/Recording/TranscriptionAudio.swift macos/Runner/Recording/CoreProcess.swift macos/Runner/Recording/CoreTranscriber.swift \
+  macos/Runner/Recording/RecordingManifest.swift macos/Runner/Recording/AudioLevelScale.swift macos/Runner/Recording/AudioTrackWriter.swift \
+  macos/Runner/Recording/TranscriptionAudio.swift macos/Runner/Recording/CoreProcess.swift macos/Runner/Recording/CoreConfiguration.swift macos/Runner/Recording/CoreTranscriber.swift \
   macos/Runner/Recording/TranscriptionService.swift macos/Runner/Recording/ModelPreparationService.swift test/native/SandboxTranscriptionTests.swift \
   -o "$app/Contents/MacOS/transcription-tests"
 xcrun swiftc scripts/quit-application.swift -o "$temporary/quit-test"

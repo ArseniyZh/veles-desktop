@@ -27,6 +27,7 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
     this.transcriptActionsBreakpoint = 620,
     this.transcriptMotion = const Duration(milliseconds: 300),
     this.audioLevelWidth = 80,
+    this.dictationShortcutWidth = 220,
     this.recordingPanelBreakpoint = 620,
     this.playbackVolumeScale = 0.7,
     this.motion = const Duration(milliseconds: 150),
@@ -56,6 +57,7 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
   final double transcriptActionsBreakpoint;
   final Duration transcriptMotion;
   final double audioLevelWidth;
+  final double dictationShortcutWidth;
   final double recordingPanelBreakpoint;
   final double playbackVolumeScale;
   final Duration motion;
@@ -94,6 +96,7 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
     double? transcriptActionsBreakpoint,
     Duration? transcriptMotion,
     double? audioLevelWidth,
+    double? dictationShortcutWidth,
     double? recordingPanelBreakpoint,
     double? playbackVolumeScale,
     Duration? motion,
@@ -126,6 +129,8 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
         transcriptActionsBreakpoint ?? this.transcriptActionsBreakpoint,
     transcriptMotion: transcriptMotion ?? this.transcriptMotion,
     audioLevelWidth: audioLevelWidth ?? this.audioLevelWidth,
+    dictationShortcutWidth:
+        dictationShortcutWidth ?? this.dictationShortcutWidth,
     recordingPanelBreakpoint:
         recordingPanelBreakpoint ?? this.recordingPanelBreakpoint,
     playbackVolumeScale: playbackVolumeScale ?? this.playbackVolumeScale,
@@ -186,6 +191,9 @@ class VelesMetrics extends ThemeExtension<VelesMetrics> {
       ),
       audioLevelWidth:
           audioLevelWidth + (other.audioLevelWidth - audioLevelWidth) * t,
+      dictationShortcutWidth:
+          dictationShortcutWidth +
+          (other.dictationShortcutWidth - dictationShortcutWidth) * t,
       recordingPanelBreakpoint:
           recordingPanelBreakpoint +
           (other.recordingPanelBreakpoint - recordingPanelBreakpoint) * t,

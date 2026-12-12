@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:veles_desktop/data/models/recording_snapshot.dart';
+import 'package:veles_desktop/ui/core/components/veles_icon_button.dart';
 import 'package:veles_desktop/ui/core/theme/veles_metrics.dart';
 import 'package:veles_desktop/ui/features/recordings/components/recording_card.dart';
 import 'package:veles_desktop/ui/features/recordings/components/recording_controls.dart';
@@ -10,6 +11,7 @@ import 'package:veles_desktop/ui/features/recordings/components/recordings_heade
 import 'package:veles_desktop/ui/features/recordings/recording_controller.dart';
 import 'package:veles_desktop/ui/features/recordings/recording_date.dart';
 import 'package:veles_desktop/ui/features/recordings/recording_timeline.dart';
+import 'package:veles_desktop/ui/features/settings/settings_page.dart';
 
 class RecordingsPage extends StatefulWidget {
   const RecordingsPage({
@@ -29,6 +31,21 @@ class _RecordingsPageState extends State<RecordingsPage>
   Timer? _dayTimer;
   final ScrollController _scroll = ScrollController();
   String? _revealId;
+  bool _settingsOpen = false;
+
+  Future<void> _openSettings() async {
+    if (_settingsOpen || !mounted) return;
+    _settingsOpen = true;
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) => const SettingsPage(),
+        ),
+      );
+    } finally {
+      _settingsOpen = false;
+    }
+  }
 
   Future<void> _addAudio() async {
     final added = await widget.controller.importAudio();
@@ -96,6 +113,7 @@ class _RecordingsPageState extends State<RecordingsPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.controller.onSettings = () => unawaited(_openSettings());
     _scheduleDay();
   }
 
@@ -120,6 +138,7 @@ class _RecordingsPageState extends State<RecordingsPage>
 
   @override
   void dispose() {
+    widget.controller.onSettings = null;
     _dayTimer?.cancel();
     _scroll.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -170,9 +189,25 @@ class _RecordingsPageState extends State<RecordingsPage>
                               ) => Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  RecordingsHeader(
-                                    snapshot: snapshot,
-                                    ready: controller.initialized,
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: RecordingsHeader(
+                                          snapshot: snapshot,
+                                          ready: controller.initialized,
+                                        ),
+                                      ),
+                                      VelesIconButton(
+                                        key: const ValueKey<String>(
+                                          'open-settings',
+                                        ),
+                                        label: 'Настройки',
+                                        icon: Icons.settings_outlined,
+                                        variant: VelesIconButtonVariant.plain,
+                                        onPressed: () =>
+                                            unawaited(_openSettings()),
+                                      ),
+                                    ],
                                   ),
                                   if (controller.error
                                       case final String error) ...[
@@ -200,6 +235,7 @@ class _RecordingsPageState extends State<RecordingsPage>
                                     onToggle:
                                         controller.initialized &&
                                             !controller.busy &&
+                                            !snapshot.dictationBusy &&
                                             snapshot.completed == null
                                         ? controller.toggle
                                         : null,

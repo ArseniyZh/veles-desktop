@@ -56,6 +56,7 @@ void main() {
       'microphoneLevel': 0.0,
       'systemEnabled': true,
       'microphoneEnabled': true,
+      'dictationBusy': false,
       'playing': false,
       'positionMs': 0,
     };
@@ -63,6 +64,14 @@ void main() {
         .setMockMethodCallHandler(channel, (MethodCall call) async {
           calls.add(call.method);
           switch (call.method) {
+            case 'dictationSettings':
+              return {
+                'enabled': false,
+                'shortcut': '⌘⇧Space',
+                'registered': false,
+                'inputGranted': true,
+                'microphoneGranted': true,
+              };
             case 'configure':
               await configureGate?.future;
               return null;
@@ -190,6 +199,46 @@ void main() {
         expect(calls, isEmpty);
         expect(controller.error, 'Предыдущая ошибка');
       }
+    },
+  );
+
+  testWidgets(
+    'gear opens settings in the same navigator and back returns to recordings',
+    (WidgetTester tester) async {
+      await tester.runAsync(controller.initialize);
+      await tester.pumpWidget(
+        VelesApp(home: RecordingsPage(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('open-settings')));
+      await tester.pumpAndSettle();
+      expect(find.text('Настройки'), findsOneWidget);
+      expect(find.text('Голосовой ввод'), findsOneWidget);
+      expect(find.text('Новая запись'), findsNothing);
+      await tester.tap(find.bySemanticsLabel('Назад'));
+      await tester.pumpAndSettle();
+      expect(find.text('Новая запись'), findsOneWidget);
+      expect(find.text('Голосовой ввод'), findsNothing);
+    },
+  );
+
+  test(
+    'dictation blocks recording, imports and transcription until it ends',
+    () async {
+      state['dictationBusy'] = true;
+      await controller.initialize();
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      expect(controller.snapshot.dictationBusy, isTrue);
+      expect(controller.canImport, isFalse);
+      expect(controller.transcription.canRequest, isFalse);
+      calls.clear();
+      await controller.toggle();
+      expect(calls, isNot(contains('start')));
+      state['dictationBusy'] = false;
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      expect(controller.snapshot.dictationBusy, isFalse);
+      expect(controller.canImport, isTrue);
+      expect(controller.transcription.canRequest, isTrue);
     },
   );
 

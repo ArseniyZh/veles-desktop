@@ -6,26 +6,6 @@ enum CoreTranscriber {
   static let maximumProgressBytes = 4096
   static let timeout: TimeInterval = 3960
 
-  private struct Configuration: Encodable {
-    let schemaVersion = 1
-    let api = API()
-    let logging = Logging()
-    let stt = Speech()
-    struct API: Encodable {
-      let host = "127.0.0.1"
-      let port = 8765
-      // CLI не запускает HTTP, но общий контракт Core требует валидный токен.
-      let authToken = UUID().uuidString.replacingOccurrences(of: "-", with: "")
-      let shutdownTimeoutSeconds = 5
-    }
-    struct Logging: Encodable { let level = "WARNING" }
-    struct Speech: Encodable {
-      let provider = "gigaam"
-      let startupTimeoutSeconds = 300
-      let recording = Recording()
-      struct Recording: Encodable { let chunkSeconds = 10 }
-    }
-  }
   enum Timing: String, Codable, Sendable { case model, chunk }
   enum Node: String, Decodable, Sendable {
     case inspectAudio = "inspect_audio", diarizeSpeakers = "diarize_speakers"
@@ -103,7 +83,7 @@ enum CoreTranscriber {
     let errors = directory.appendingPathComponent("core-error.log")
     let encoder = JSONEncoder()
     encoder.keyEncodingStrategy = .convertToSnakeCase
-    try encoder.encode(Configuration()).write(to: config, options: .atomic)
+    try encoder.encode(CoreConfiguration.recording).write(to: config, options: .atomic)
     try Data().write(to: output)
     try Data().write(to: errors)
     let stdout = try FileHandle(forWritingTo: output)

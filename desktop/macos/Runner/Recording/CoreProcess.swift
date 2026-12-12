@@ -4,6 +4,11 @@ struct CorePaths {
   let executable: URL
   let models: URL
 
+  init(executable: URL, models: URL) {
+    self.executable = executable
+    self.models = models
+  }
+
   init() throws {
     executable = Bundle.main.bundleURL.appendingPathComponent(
       "Contents/Helpers/VelesCore.app/Contents/MacOS/veles-core")
@@ -23,7 +28,7 @@ enum CoreProcess {
   private static let terminationGrace: TimeInterval = 10
   private static let pollNanoseconds: UInt64 = 100_000_000
 
-  static func run(_ process: Process, timeout: TimeInterval, check: () throws -> Void) async throws
+  static func run(_ process: Process, timeout: TimeInterval, check: () async throws -> Void) async throws
   {
     try Task.checkCancellation()
     try process.run()
@@ -34,11 +39,11 @@ enum CoreProcess {
         guard ProcessInfo.processInfo.systemUptime < deadline else {
           throw Failure.timeout
         }
-        try check()
+        try await check()
         try await Task.sleep(nanoseconds: pollNanoseconds)
       }
       try Task.checkCancellation()
-      try check()
+      try await check()
     } catch {
       // Отменённая задача ждёт закрытия только принадлежащего ей процесса.
       let cleanup = Task.detached {

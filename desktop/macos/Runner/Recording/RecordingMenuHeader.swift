@@ -88,8 +88,8 @@ final class RecordingMenuHeader: NSView {
       .microphone, enabled: state.microphoneEnabled, button: microphoneButton)
     system.amplitude = state.systemEnabled ? state.systemLevel : 0
     microphone.amplitude = state.microphoneEnabled ? state.microphoneLevel : 0
-    system.setAccessibilityValue(RecordingAudioLevel.normalized(system.amplitude))
-    microphone.setAccessibilityValue(RecordingAudioLevel.normalized(microphone.amplitude))
+    system.setAccessibilityValue(AudioLevelScale.normalized(system.amplitude))
+    microphone.setAccessibilityValue(AudioLevelScale.normalized(microphone.amplitude))
     message.stringValue = state.warning ?? ""
     message.isHidden = state.warning == nil
     fitToContents()

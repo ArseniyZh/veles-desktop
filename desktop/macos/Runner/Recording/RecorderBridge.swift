@@ -18,6 +18,7 @@ final class RecorderBridge: NSObject {
   private let transcription = TranscriptionService()
   private let audioImport = AudioImportService()
   private let models = ModelPreparationService()
+  private let dictation = DictationCoordinator()
   private var quitTask: Task<Void, Never>?
   private var quitting = false
   private(set) var allowsTermination = false
@@ -46,6 +47,22 @@ final class RecorderBridge: NSObject {
       }
     }
     session.onChange = { [weak self] in self?.refresh() }
+    dictation.session.availability = { [weak self] in
+      guard let self, !self.quitting else { return .unavailable }
+      guard self.models.ready, self.session.isReady else { return .modelsRequired }
+      guard !self.audioImport.isBusy else { return .importBusy }
+      guard !self.transcription.isBusy else { return .transcriptionBusy }
+      guard self.session.completed == nil,
+        self.session.phase == .idle || self.session.phase == .failed
+      else { return .recordingBusy }
+      return nil
+    }
+    dictation.session.willStart = { [weak self] in self?.playback.pause() }
+    dictation.onChange = { [weak self] in self?.refresh() }
+    dictation.onSettings = { [weak self] in
+      self?.showLibrary()
+      self?.channel.invokeMethod("showSettings", arguments: nil)
+    }
     recordingMenu.onOpen = { [weak self] in self?.refresh() }
     recordingMenu.onToggle = { [weak self] in
       guard let self else { return }
@@ -76,6 +93,7 @@ final class RecorderBridge: NSObject {
     ) { [weak self] _ in
       Task { @MainActor in
         self?.session.interrupt("Mac переходит в сон. Доступная часть записи сохранена.")
+        self?.dictation.session.interrupt("Mac переходит в сон. Диктовка остановлена.")
       }
     }
     configurationObserver = NotificationCenter.default.addObserver(
@@ -101,6 +119,20 @@ final class RecorderBridge: NSObject {
   private func handle(_ call: FlutterMethodCall) async throws -> Any? {
     let arguments = call.arguments as? [String: Any] ?? [:]
     switch call.method {
+    case "dictationSettings": return dictation.preferences.snapshot
+    case "setDictationEnabled":
+      guard let enabled = arguments["enabled"] as? Bool else { throw RecordingError.invalidSession }
+      await dictation.setEnabled(enabled)
+      return dictation.preferences.snapshot
+    case "resetDictationShortcut":
+      dictation.preferences.resetShortcut()
+      return dictation.preferences.snapshot
+    case "requestDictationInput":
+      try dictation.preferences.requestInput()
+      return dictation.preferences.snapshot
+    case "requestDictationMicrophone":
+      try await dictation.preferences.requestMicrophone()
+      return dictation.preferences.snapshot
     case "configure":
       guard let path = arguments["root"] as? String else { throw RecordingError.invalidSession }
       try session.configure(root: URL(fileURLWithPath: path, isDirectory: true))
@@ -115,6 +147,7 @@ final class RecorderBridge: NSObject {
           "waveform-cache", isDirectory: true))
       return nil
     case "importAudio":
+      guard !dictation.session.isBusy else { throw DictationFailure.dictationBusy }
       guard !quitting, models.ready, session.completed == nil,
         session.phase == .idle || session.phase == .failed, let window,
         let extensions = arguments["extensions"] as? [String]
@@ -163,6 +196,7 @@ final class RecorderBridge: NSObject {
       await models.cancel()
       return nil
     case "prepareTranscription":
+      guard !dictation.session.isBusy else { throw DictationFailure.dictationBusy }
       guard let path = arguments["path"] as? String else { throw RecordingError.invalidSession }
       try await transcription.prepare(audio: URL(fileURLWithPath: path))
       return nil
@@ -179,6 +213,8 @@ final class RecorderBridge: NSObject {
       try transcription.reveal(path: path)
       return nil
     case "start":
+      guard !dictation.session.isBusy else { throw DictationFailure.dictationBusy }
+      guard !transcription.isBusy else { throw DictationFailure.transcriptionBusy }
       guard !audioImport.isBusy else { throw RecordingError.audio("Дождитесь добавления аудио.") }
       guard models.ready, !quitting else {
         throw RecordingError.audio("Сначала подготовьте модели.")
@@ -221,6 +257,7 @@ final class RecorderBridge: NSObject {
       else { throw RecordingError.invalidSession }
       return try playback.load(id: id, url: URL(fileURLWithPath: path)).channelValue
     case "play":
+      guard !dictation.session.isBusy else { throw DictationFailure.dictationBusy }
       guard session.phase != .recording, session.phase != .preparing,
         let id = arguments["id"] as? String
       else { throw RecordingError.audio("Прослушивание недоступно во время записи.") }
@@ -246,6 +283,7 @@ final class RecorderBridge: NSObject {
         window?.isVisible == true && window?.isMiniaturized == false && !NSApp.isHidden
       return state
     case "finishQuit":
+      await dictation.close()
       try await audioImport.cancel()
       await models.cancel()
       waveform.cancel()
@@ -262,6 +300,8 @@ final class RecorderBridge: NSObject {
     if session.phase == .recording {
       try await session.stop(reason: nil)
     } else {
+      guard !dictation.session.isBusy else { throw DictationFailure.dictationBusy }
+      guard !transcription.isBusy else { throw DictationFailure.transcriptionBusy }
       playback.pause()
       try await session.start()
     }
@@ -273,6 +313,7 @@ final class RecorderBridge: NSObject {
       "phase": session.phase.rawValue, "elapsedMs": session.elapsedMs,
       "systemLevel": levels.0, "microphoneLevel": levels.1,
       "systemEnabled": session.systemEnabled, "microphoneEnabled": session.microphoneEnabled,
+      "dictationBusy": dictation.session.isBusy,
 
     ]
     if let message = session.message { value["message"] = message }
@@ -281,9 +322,11 @@ final class RecorderBridge: NSObject {
   }
 
   private func refresh() {
+    dictation.refresh()
     let levels = session.levels
     let state = RecordingMenuState(
-      ready: session.isReady && models.ready && !audioImport.isBusy, phase: session.phase,
+      ready: session.isReady && models.ready && !audioImport.isBusy
+        && !dictation.session.isBusy && !transcription.isBusy, phase: session.phase,
       elapsedSeconds: session.elapsedMs / 1000,
       systemLevel: levels.0, microphoneLevel: levels.1, message: session.message,
       hasPendingRecording: session.completed != nil,
@@ -301,13 +344,21 @@ final class RecorderBridge: NSObject {
     NSApp.activate(ignoringOtherApps: true)
   }
 
+  func registerDictationView(_ registrar: FlutterPluginRegistrar) {
+    registrar.register(DictationShortcutFactory { [weak self] in
+      self?.dictation.preferences.applyRegistration()
+    }, withId: "io.github.velesui/dictation-shortcut")
+  }
+
   func requestQuit() {
     guard !quitting else { return }
     recordingMenu.menu.cancelTracking()
+    dictation.session.interrupt("Veles завершает работу. Диктовка остановлена.")
     if !session.isReady {
       quitting = true
       quitTask = Task { [weak self] in
         guard let self else { return }
+        await self.dictation.close()
         await self.models.cancel()
         self.allowsTermination = true
         NSApp.terminate(nil)

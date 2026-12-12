@@ -288,12 +288,12 @@ struct RecordingMenuTests {
   private static func levels() throws {
     for amplitude in [Double.nan, .infinity, -1, 0] {
       try require(
-        RecordingAudioLevel.normalized(amplitude) == 0,
+        AudioLevelScale.normalized(amplitude) == 0,
         "Некорректный уровень создаёт ложный сигнал.")
     }
-    try require(RecordingAudioLevel.normalized(2) == 1, "Пик выходит за границы индикатора.")
+    try require(AudioLevelScale.normalized(2) == 1, "Пик выходит за границы индикатора.")
     try require(
-      abs(RecordingAudioLevel.normalized(0.1) - 2.0 / 3) < 0.0001,
+      abs(AudioLevelScale.normalized(0.1) - 2.0 / 3) < 0.0001,
       "Индикатор не соответствует общей шкале −60…0 dBFS.")
   }
 }

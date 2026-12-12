@@ -81,6 +81,8 @@ pub enum Command {
     StreamTranscribe {
         #[arg(long, value_enum, default_value = "ru")]
         language: Language,
+        #[arg(long)]
+        persistent: bool,
         #[command(flatten)]
         source: ConfigSource,
     },
@@ -172,7 +174,7 @@ fn signal_error(error: std::io::Error) -> CoreError {
     )
 }
 
-struct ConsoleEvents(Mutex<Output>);
+pub(super) struct ConsoleEvents(pub(super) Mutex<Output>);
 #[async_trait]
 impl StreamEventSink for ConsoleEvents {
     async fn publish(&self, event: SpeechStreamEvent) -> Result<()> {
@@ -347,11 +349,20 @@ pub async fn run(command: Command) -> Result<i32> {
             progress_path,
             source,
         } => transcribe(audio_path, language, output_format, progress_path, source).await,
-        Command::StreamTranscribe { language, source } => {
+        Command::StreamTranscribe {
+            language,
+            persistent,
+            source,
+        } => {
             let settings = source.load().await?;
             configure_logging(settings.logging.level);
             let core = CoreApplication::assemble(settings, vec![]).await?;
-            let result = stream(&core, language, &ExecutionContext::default()).await;
+            let context = ExecutionContext::default();
+            let result = if persistent {
+                super::streaming_worker::run(&core, language.speech(), &context).await
+            } else {
+                stream(&core, language, &context).await
+            };
             let closed = core.close().await;
             complete_application(result, closed)
         }

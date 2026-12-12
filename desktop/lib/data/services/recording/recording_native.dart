@@ -9,12 +9,19 @@ class RecordingNative {
   const RecordingNative();
   static const MethodChannel _channel = audioChannel;
 
-  void onQuit(Future<void> Function()? callback) {
+  void onQuit(
+    Future<void> Function()? callback, {
+    void Function()? onSettings,
+  }) {
     if (callback == null) {
       _channel.setMethodCallHandler(null);
       return;
     }
     _channel.setMethodCallHandler((MethodCall call) async {
+      if (call.method == 'showSettings') {
+        onSettings?.call();
+        return;
+      }
       if (call.method != 'quitRequested') {
         throw MissingPluginException();
       }

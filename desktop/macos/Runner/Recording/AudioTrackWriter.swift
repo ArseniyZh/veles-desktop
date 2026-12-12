@@ -96,9 +96,7 @@ final class AudioTrackWriter {
       // История конвертера может содержать хвост предыдущего слышимого буфера.
       destination.initialize(repeating: 0, count: Int(count))
     }
-    var maximum: Float = 0
-    for index in 0..<Int(count) { maximum = max(maximum, abs(destination[index])) }
-    peak = Double(min(1, maximum))
+    peak = AudioLevelScale.peak(UnsafeBufferPointer(start: destination, count: Int(count)))
     try file.write(from: aligned)
     frames += AVAudioFramePosition(count)
   }
@@ -129,7 +127,7 @@ final class AudioTrackWriter {
     try copy(source, offset: 0, frames: source.frameLength)
   }
 
-  private static func copy(
+  static func copy(
     _ source: AVAudioPCMBuffer, offset: AVAudioFrameCount,
     frames: AVAudioFrameCount
   ) throws -> AVAudioPCMBuffer {

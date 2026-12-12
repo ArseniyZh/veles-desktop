@@ -10,6 +10,7 @@ class RecordingSnapshot {
     this.microphoneLevel = 0,
     this.systemEnabled = true,
     this.microphoneEnabled = true,
+    this.dictationBusy = false,
     this.message,
     this.completed,
   });
@@ -19,6 +20,7 @@ class RecordingSnapshot {
   final double microphoneLevel;
   final bool systemEnabled;
   final bool microphoneEnabled;
+  final bool dictationBusy;
   bool get sourcesMuted => !systemEnabled && !microphoneEnabled;
   final String? message;
   final AudioRecording? completed;
@@ -31,6 +33,7 @@ class RecordingSnapshot {
       'microphoneLevel': final num microphone,
       'systemEnabled': final bool systemEnabled,
       'microphoneEnabled': final bool microphoneEnabled,
+      'dictationBusy': final bool dictationBusy,
     }) {
       final CapturePhase? state = CapturePhase.values
           .where((CapturePhase item) => item.name == phase)
@@ -48,6 +51,7 @@ class RecordingSnapshot {
           microphoneLevel: microphone.toDouble().clamp(0, 1),
           systemEnabled: systemEnabled,
           microphoneEnabled: microphoneEnabled,
+          dictationBusy: dictationBusy,
           message: message as String?,
           completed: value['completed'] == null
               ? null

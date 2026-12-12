@@ -211,6 +211,10 @@ impl WindowedStreamingRecognizer {
 }
 #[async_trait]
 impl StreamingRecognizer for WindowedStreamingRecognizer {
+    async fn prepare(&self, context: &ExecutionContext) -> Result<()> {
+        context.run(self.recognizer.prepare(context)).await
+    }
+
     async fn recognize_stream(
         &self,
         audio: PcmReceiver,

@@ -22,6 +22,7 @@ xcrun swiftc -warnings-as-errors -target "$(uname -m)-apple-macos14.0" -parse-as
   macos/Runner/Recording/RecordingManifest.swift \
   macos/Runner/Recording/RecordingMenuState.swift \
   macos/Runner/Recording/RecordingStatusIcon.swift \
+  macos/Runner/Recording/AudioLevelScale.swift \
   macos/Runner/Recording/RecordingAudioLevel.swift \
   macos/Runner/Recording/RecordingMenuHeader.swift \
   macos/Runner/Recording/RecordingMenu.swift \

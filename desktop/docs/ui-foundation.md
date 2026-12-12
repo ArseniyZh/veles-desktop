@@ -51,6 +51,7 @@ Veles использует один компактный профиль для m
 | `VelesMetrics.transcriptViewportHeight` | Высота прокручиваемой ленты расшифровки |
 | `VelesMetrics.transcriptFocusScale`, `transcriptMotion` | Увеличение текущей реплики и длительность переходов ленты |
 | `VelesMetrics.transcriptActionsBreakpoint` | Переход панели действий расшифровки к многострочной раскладке |
+| `VelesMetrics.dictationShortcutWidth` | Ширина встроенного редактора хоткея |
 | `VelesMetrics.brandIconSize`, `audioLevelWidth`, `recordingPanelBreakpoint` | Иконка приложения, компактные уровни звука и переход панели к вертикальной раскладке |
 | `VelesTheme.create` → `TextTheme` | Размер, высота строки и начертание каждой текстовой роли |
 | `VelesTheme.dark` → `ColorScheme`, `VelesStatusColors` | Палитра и смысловые цвета |

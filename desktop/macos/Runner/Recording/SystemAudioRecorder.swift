@@ -18,7 +18,6 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @un
   private var enabledSources: Set<AudioSource> = [.system, .microphone]
   private var pendingBuffers = 0
   private static let maximumPendingBuffers = 128
-  private static let levelHoldSeconds = 0.5
   private static let microphoneTimeoutSeconds = 3.0
   private var systemPeak = 0.0
   private var microphonePeak = 0.0
@@ -41,9 +40,9 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @un
     defer { lock.unlock() }
     let now = Self.hostSeconds
     return (
-      enabledSources.contains(.system) && now - systemUpdated < Self.levelHoldSeconds
+      enabledSources.contains(.system) && now - systemUpdated < AudioLevelScale.holdSeconds
         ? systemPeak : 0,
-      enabledSources.contains(.microphone) && now - microphoneUpdated < Self.levelHoldSeconds
+      enabledSources.contains(.microphone) && now - microphoneUpdated < AudioLevelScale.holdSeconds
         ? microphonePeak : 0
     )
   }

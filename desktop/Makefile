@@ -28,6 +28,8 @@ test:
 	flutter test
 
 native-test:
+	bash scripts/test-native-dictation.sh
+	bash scripts/test-native-dictation-panel.sh
 	bash scripts/test-native-import.sh
 	bash scripts/test-native-models.sh
 	bash scripts/test-native-transcription.sh
